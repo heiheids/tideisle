@@ -1,0 +1,320 @@
+//! 输入快照：只在这里访问系统键盘。改键、帮助与 HUD 共用同一份动作映射。
+use macroquad::prelude::*;
+use serde::{Deserialize, Serialize};
+
+// 保留旧存档的前三个索引。不同宽高比通过 viewport 扩大可见范围。
+pub const SIZES: &[(u32, u32)] = &[
+    (1024, 576),
+    (1280, 720),
+    (1600, 900),
+    (960, 540),
+    (1366, 768),
+    (1440, 900),
+    (1920, 1080),
+    (2560, 1440),
+    (800, 600),
+    (1024, 768),
+    (1280, 800),
+    (1280, 960),
+    (1280, 1024),
+    (1360, 768),
+    (1600, 1000),
+    (1680, 1050),
+    (1920, 1200),
+    (2048, 1152),
+    (2560, 1080),
+    (2560, 1600),
+    (3440, 1440),
+    (3840, 2160),
+    (3840, 1600),
+    (5120, 1440),
+];
+
+// 只保存稳定的键名，不把后端的扫描码写进存档，也不接受方向键、Esc 和系统键。
+macro_rules! keyboard {
+    ($($name:ident $(=> $label:literal)?),+ $(,)?) => {
+        #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
+        pub enum Key {$($name),+}
+        impl Key {
+            pub fn from_code(code: KeyCode) -> Option<Self> {
+                if code == KeyCode::Tab {return None;}
+                match code {$(KeyCode::$name => Some(Self::$name),)+ _ => None}
+            }
+            fn code(self) -> KeyCode {
+                match self {$(Self::$name => KeyCode::$name),+}
+            }
+            pub fn label(self) -> &'static str {
+                match self {$(Self::$name => keyboard!(@name $name $($label)?)),+}
+            }
+        }
+    };
+    (@name $name:ident $label:literal) => {$label};
+    (@name $name:ident) => {stringify!($name)};
+}
+keyboard!(A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,
+    Key0=>"0",Key1=>"1",Key2=>"2",Key3=>"3",Key4=>"4",Key5=>"5",Key6=>"6",Key7=>"7",Key8=>"8",Key9=>"9",
+    Kp0=>"Num 0",Kp1=>"Num 1",Kp2=>"Num 2",Kp3=>"Num 3",Kp4=>"Num 4",Kp5=>"Num 5",Kp6=>"Num 6",Kp7=>"Num 7",Kp8=>"Num 8",Kp9=>"Num 9",
+    F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12, Space,Tab,Enter,Backspace,Insert,Delete,Home,End, PageUp,PageDown,
+    LeftShift=>"L Shift",RightShift=>"R Shift",LeftControl=>"L Ctrl",RightControl=>"R Ctrl",
+    Comma=>",",Period=>".",Slash=>"/",Semicolon=>";",Minus=>"-",Equal=>"=",LeftBracket=>"[",RightBracket=>"]",Backslash=>"\\",Apostrophe=>"'",GraveAccent=>"`");
+
+// 顺序即数据格式：后续版本若增添动作，应在尾部追加并迁移旧档。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Bind {
+    Up,
+    Left,
+    Down,
+    Right,
+    Bag,
+    Pack,
+    Action,
+    Eat,
+    Normal,
+    Journal,
+    Map,
+    Help,
+    Save,
+    Slot1,
+    Slot2,
+    Slot3,
+    Slot4,
+    Slot5,
+    Slot6,
+    Slot7,
+    Slot8,
+    Tide,
+    Pulse,
+    Heavy,
+}
+use Bind::*;
+pub const ACTIONS: [Bind; 24] = [
+    Up, Left, Down, Right, Bag, Pack, Action, Eat, Normal, Journal, Map, Help, Save, Slot1, Slot2,
+    Slot3, Slot4, Slot5, Slot6, Slot7, Slot8, Tide, Pulse, Heavy,
+];
+// 收线固定为左键，原收线槽沿用为普攻；旧档若已占 T，重击选未分配键。
+fn read_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Key; ACTIONS.len()], D::Error> {
+    let mut v = Vec::<Key>::deserialize(d)?;
+    while (21..ACTIONS.len()).contains(&v.len()) {
+        let preferred = Bindings::default().keys[v.len()];
+        let k = [preferred, Key::Q, Key::Space, Key::T, Key::V]
+            .into_iter()
+            .chain(Bindings::default().keys)
+            .find(|k| !v.contains(k))
+            .unwrap();
+        v.push(k);
+    }
+    // 旧版允许绑定 Tab；优先恢复该动作的默认键，不覆盖其他自定义键。
+    let defaults = Bindings::default().keys;
+    if v.len() == defaults.len()
+        && let Some(i) = v.iter().position(|k| *k == Key::Tab)
+    {
+        v[i] = std::iter::once(defaults[i])
+            .chain(defaults)
+            .find(|k| !v.contains(k))
+            .unwrap();
+    }
+    v.try_into()
+        .map_err(|_| serde::de::Error::custom("invalid bindings"))
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bindings {
+    #[serde(deserialize_with = "read_keys")]
+    keys: [Key; ACTIONS.len()],
+}
+impl Default for Bindings {
+    fn default() -> Self {
+        use Key::*;
+        Self {
+            keys: [
+                W, A, S, D, E, I, F, G, R, J, M, H, F5, Key1, Key2, Key3, Key4, Key5, Key6, Key7,
+                Key8, Q, V, T,
+            ],
+        }
+    }
+}
+impl Bindings {
+    pub fn valid(&self) -> bool {
+        self.keys
+            .iter()
+            .enumerate()
+            .all(|(i, key)| !self.keys[..i].contains(key))
+    }
+    pub fn label(&self, action: Bind) -> &'static str {
+        self.keys[action as usize].label()
+    }
+    pub fn hot_label(&self, i: usize) -> &'static str {
+        self.keys[Slot1 as usize + i].label()
+    }
+    pub fn owner(&self, key: Key) -> Option<Bind> {
+        self.keys.iter().position(|&k| k == key).map(|i| ACTIONS[i])
+    }
+    /// 有占用时，调用方先提示玩家确认，再交换两个键，避免产生无键可用的动作。
+    pub fn assign(&mut self, action: Bind, key: Key) {
+        if let Some(other) = self.owner(key) {
+            self.keys.swap(other as usize, action as usize)
+        } else {
+            self.keys[action as usize] = key;
+        }
+    }
+    fn code(&self, action: Bind) -> KeyCode {
+        self.keys[action as usize].code()
+    }
+}
+
+pub use crate::viewport::View;
+impl View {
+    pub fn read(&self, keys: &Bindings) -> Controls {
+        let down = |action| is_key_down(keys.code(action));
+        let press = |action| is_key_pressed(keys.code(action));
+        let direction = |a, b| if down(a) || is_key_down(b) { 1. } else { 0. };
+        let axis = vec2(
+            direction(Right, KeyCode::Right) - direction(Left, KeyCode::Left),
+            direction(Down, KeyCode::Down) - direction(Up, KeyCode::Up),
+        );
+        let pointer = self.project(Vec2::from(mouse_position()));
+        let inside = crate::viewport::centered(self.size).contains(pointer);
+        let held = inside && is_mouse_button_down(MouseButton::Left);
+        Controls {
+            teleport: None,
+            creative_item: None,
+            snap: false,
+            viewport: self.size,
+            axis: axis.normalize_or_zero(),
+            pointer,
+            pressed: inside && is_mouse_button_pressed(MouseButton::Left),
+            held,
+            right: inside && is_mouse_button_pressed(MouseButton::Right),
+            alt: is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt),
+            sample_slot: None,
+            middle_pressed: inside && is_mouse_button_pressed(MouseButton::Middle),
+            middle_down: inside && is_mouse_button_down(MouseButton::Middle),
+            no_follow: false,
+            right_held: inside && is_mouse_button_down(MouseButton::Right),
+            wheel: if inside { mouse_wheel().1 } else { 0. },
+            hot: ACTIONS[Slot1 as usize..=Slot8 as usize]
+                .iter()
+                .position(|&s| press(s)),
+            back: is_key_pressed(KeyCode::Escape),
+            raw: get_last_key_pressed(),
+            bag: press(Bag),
+            pack: press(Pack),
+            action: press(Action),
+            sweep: down(Action),
+            map: press(Map),
+            help: press(Help),
+            save: press(Save),
+            normal: inside && (press(Normal) || down(Normal)),
+            heavy: inside && (press(Heavy) || down(Heavy)),
+            shift: is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift),
+            journal: press(Journal),
+            eat: press(Eat),
+            tide: press(Tide),
+            pulse: press(Pulse),
+        }
+    }
+}
+#[derive(Default, Clone, Copy, Serialize, Deserialize)]
+pub struct Controls {
+    #[serde(default)]
+    pub viewport: Vec2,
+    #[serde(default)]
+    pub snap: bool,
+    #[serde(default)]
+    pub teleport: Option<Vec2>,
+    pub pointer: Vec2,
+    pub pressed: bool,
+    pub held: bool,
+    pub right: bool,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default)]
+    pub middle_pressed: bool,
+    #[serde(default)]
+    pub sample_slot: Option<usize>,
+    #[serde(skip)]
+    pub middle_down: bool,
+    // 右键按下沿只交互一次；持续状态用于跟随和进食，不能重放交互。
+    #[serde(default)]
+    pub right_held: bool,
+    /// 只禁用移动，不能吞掉手持食物的右键长按。
+    #[serde(default)]
+    pub no_follow: bool,
+    #[serde(default)]
+    pub creative_item: Option<usize>,
+    pub wheel: f32,
+    pub axis: Vec2,
+    pub back: bool,
+    pub hot: Option<usize>,
+    pub bag: bool,
+    pub sweep: bool,
+    pub pack: bool,
+    pub map: bool,
+    pub help: bool,
+    pub action: bool,
+    pub save: bool,
+
+    #[serde(default)]
+    pub normal: bool,
+    #[serde(default)]
+    pub heavy: bool,
+    #[serde(default)]
+    pub shift: bool,
+    pub journal: bool,
+    pub eat: bool,
+    #[serde(default)]
+    pub tide: bool,
+    #[serde(default)]
+    pub pulse: bool,
+    #[serde(skip)]
+    pub raw: Option<KeyCode>,
+}
+impl Controls {
+    pub fn visible(&self) -> Rect {
+        crate::viewport::centered(self.viewport)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn default_keys_and_swap_roundtrip() {
+        let mut k = Bindings::default();
+        assert!(k.valid());
+        assert_eq!(k.code(Bag), KeyCode::E);
+        assert_eq!(k.code(Action), KeyCode::F);
+        assert_eq!(k.hot_label(7), "8");
+        for action in ACTIONS {
+            assert_eq!(
+                Key::from_code(k.code(action)),
+                Some(k.keys[action as usize])
+            );
+        }
+        k.assign(Bag, Key::F);
+        assert_eq!(k.label(Action), "E");
+        k.assign(Slot8, Key::Space);
+        assert_eq!(k.hot_label(7), "Space");
+        assert!(k.valid());
+        let json = serde_json::to_string(&k).unwrap();
+        assert_eq!(serde_json::from_str::<Bindings>(&json).unwrap(), k);
+        let mut old = serde_json::to_value(k).unwrap();
+        old["keys"].as_array_mut().unwrap().pop();
+        assert_eq!(serde_json::from_value::<Bindings>(old.clone()).unwrap(), k);
+        old["keys"].as_array_mut().unwrap().pop();
+        assert_eq!(serde_json::from_value::<Bindings>(old.clone()).unwrap(), k);
+        old["keys"].as_array_mut().unwrap().pop();
+        old["keys"][0] = "Q".into();
+        let restored: Bindings = serde_json::from_value(old).unwrap();
+        assert!(restored.valid());
+        assert_eq!(restored.label(Up), "Q");
+        assert_eq!(restored.label(Tide), "T");
+        assert_ne!(restored.label(Heavy), "T");
+        assert_eq!(k.label(Normal), "R");
+        assert_eq!(k.label(Heavy), "T");
+        k.keys[0] = k.keys[1];
+        assert!(!k.valid());
+        assert_eq!(Key::from_code(KeyCode::Escape), None);
+        assert_eq!(Key::from_code(KeyCode::Up), None);
+        assert_eq!(SIZES[1], (1280, 720));
+    }
+}

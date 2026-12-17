@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.tideisle.gesture" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+    <!-- 只启动测试进程，不让 am instrument 杀掉正在运行的游戏。 -->
+    <application android:label="潮生岛双指测试" android:testOnly="true" android:debuggable="true" android:allowBackup="false" />
+    <instrumentation android:name=".TwoFingers" android:targetPackage="org.tideisle.gesture" />
+</manifest>
