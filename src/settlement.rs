@@ -193,6 +193,9 @@ pub fn dismantle(d: &mut crate::save::Island, p: Vec2, shift: bool) -> Option<St
         let i = recoverable_floor(w, p, d.player)?;
         (i, w.built[i].id, w.built[i].p)
     };
+    if id == 7 && w.smelts.contains_key(&i) {
+        return Some(if d.en { "Empty the furnace first" } else { "请先清空炉内原料、燃料和成品" }.into());
+    }
     if id == 8 && w.built[i].chest.iter().any(|s| s.n > 0) {
         return Some(
             if d.en {
@@ -247,6 +250,8 @@ pub fn dismantle(d: &mut crate::save::Island, p: Vec2, shift: bool) -> Option<St
         }
         d.world.built[i].id = VACANT;
         d.world.built[i].chest.clear();
+        d.world.chest_locks.remove(&i);
+        d.world.waystone_names.remove(&i);
     }
     if matches!(id, 10 | OVEN) {
         crate::kitchen::remove(d, at);

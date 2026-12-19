@@ -76,7 +76,7 @@ impl Swing {
     ) -> (Self, Vec<usize>) {
         let mut skill = crate::skills::attack(weapon, heavy);
         // 大地牢的密集敌群允许贯穿；仍逐个检查原招式范围、射线与墙体。
-        if weapon != 0 && room.is_some_and(|r| r.plan.theme.is_some()) {
+        if gear::weapon(weapon) && room.is_some_and(|r| r.plan.theme.is_some()) {
             skill = skill.in_raid();
         }
         let from = d.player;
@@ -85,6 +85,10 @@ impl Swing {
         let mut elements = load.elements();
         let mut procs = load.procs();
         skill.imbue(&mut elements, &mut procs);
+        if gear::axe(weapon) {
+            elements = Default::default();
+            procs = Default::default();
+        }
         let mut s = Self {
             impact: None,
             t: d.time,

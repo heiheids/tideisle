@@ -1,8 +1,10 @@
 //! 列为普通、精英、首领、宝匣；稀有档沿用装备系统的高品质双词条。
 use super::*;
-const RARE: [[u8; 4]; 3] = [[2, 12, 35, 8], [6, 30, 65, 24], [12, 55, 100, 60]];
+// 保留原始阈值，击杀以 400 为分母，宝匣仍为 100。
+const RARE: [[u16; 4]; 3] = [[2, 12, 35, 8], [6, 30, 65, 24], [12, 55, 100, 60]];
+const MOB_ROLL: u16 = 400;
 
-fn reward(biome: Biome, tier: u8, source: usize, pool: u8, quality: u8) -> items::Stack {
+fn reward(biome: Biome, tier: u8, source: usize, pool: u8, quality: u16) -> items::Stack {
     let rare = quality < RARE[tier as usize - 1][source];
     // 宝匣固定给武器，二级普通守卫即有四阶防具；不需要先进入三级才能达标。
     let base = if source == 3 {
@@ -45,7 +47,7 @@ pub(super) fn drop(biome: Biome, tier: u8, rank: u8) -> items::Stack {
         tier,
         rank as usize,
         rand::gen_range(0, 100),
-        rand::gen_range(0, 100),
+        rand::gen_range(0, MOB_ROLL),
     )
 }
 
@@ -77,10 +79,11 @@ fn progression_and_exact_rare_odds() {
         let mut last = 0;
         for tier in 1..=3 {
             let mut rare = 0;
-            for coin in 0..100 {
-                let s = reward(Dune, tier, source, coin, coin);
+            for quality in 0..if source == 3 { 100 } else { MOB_ROLL } {
+                let coin = (quality % 100) as u8;
+                let s = reward(Dune, tier, source, coin, quality);
                 assert!(gear::valid(s));
-                rare += u8::from(s.roll.grade >= 3);
+                rare += u16::from(s.roll.grade >= 3);
                 if source == 3 {
                     assert!(gear::weapon(s.id));
                     assert_eq!(gear::level(s.id), tier as usize + 2);

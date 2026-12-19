@@ -26,6 +26,7 @@ pub struct Skill {
     pub cd: f32,
     names: [&'static str; 2],
     heavy: bool,
+    /// 与真实技能共用的当前区域目标修正。
     /// 附加效果按 gear 的词条分组排列；是否有附加效果与出手时钟无关。
     traits: &'static [(Effect, u8)],
 }

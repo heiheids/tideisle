@@ -7,7 +7,48 @@ pub(super) const STOP: Rect = rect(997., 636., 194., 40.);
 pub(super) fn origin(d: &Island) -> Vec2 {
     crate::ruins::at(&d.world, d.player).map_or(d.player, |r| r.isle.p)
 }
+#[derive(Clone, Copy)]
+pub(super) struct PinRoute {
+    goal: Vec2,
+    until: f32,
+}
+impl PinRoute {
+    fn active(self, d: &Island) -> bool {
+        d.time < self.until && d.player.distance(self.goal) > 80. && d.marks.contains(&self.goal)
+    }
+}
 impl Maps {
+    pub(super) fn guide_pin(&mut self, d: &Island, goal: Vec2) {
+        self.drag = None;
+        self.route = None;
+        let pin = PinRoute {
+            goal,
+            until: d.time + 1200.,
+        };
+        self.pin_route = pin.active(d).then_some(pin);
+    }
+    pub(super) fn refresh_pin(&mut self, d: &Island) {
+        self.pin_route = self.pin_route.filter(|pin| pin.active(d));
+    }
+    // 每帧在世界相机下绘制；不能依赖鼠标经过小地图才触发的 update。
+    pub fn draw_pin_arrow(&mut self, d: &Island, offset: Vec2) {
+        self.refresh_pin(d);
+        let Some(pin) = self.pin_route else { return };
+        if d.spirit || crate::ruins::at(&d.world, d.player).is_some() {
+            return;
+        }
+        let axis = (pin.goal - d.player).normalize_or_zero();
+        let side = axis.perp();
+        let center = offset + d.player + axis * 65.;
+        for (size, color) in [(15., INK), (11., GOLD)] {
+            let tip = center + axis * size;
+            let base = center - axis * size;
+            let notch = center - axis * (size * 0.5);
+            for sign in [-1., 1.] {
+                draw_triangle(tip, base + side * (sign * size * 0.85), notch, col(color));
+            }
+        }
+    }
     pub fn navigate(&mut self, d: &Island, outer: bool) -> bool {
         let Some(goal) = crate::handbook::destination(d, outer) else {
             return false;
@@ -17,6 +58,7 @@ impl Maps {
     }
     pub(super) fn plot(&mut self, d: &Island, goal: Vec2) {
         self.drag = None;
+        self.pin_route = None;
         self.route = Some(goal);
         let start = origin(d);
         self.view.center = (goal + start) * 0.5;
@@ -26,8 +68,13 @@ impl Maps {
             .clamp(FIT, 0.4);
     }
     pub(super) fn target(&self, d: &Island) -> Option<Vec2> {
-        self.route
-            .filter(|&p| d.explored.contains(p) && d.world.isles.iter().any(|i| i.p == p))
+        self.pin_route
+            .filter(|pin| pin.active(d))
+            .map(|pin| pin.goal)
+            .or_else(|| {
+                self.route
+                    .filter(|&p| d.explored.contains(p) && d.world.isles.iter().any(|i| i.p == p))
+            })
     }
 }
 // 以地图中心为射线原点裁切，避免近景把所有斜方向都压到四个角。
@@ -73,6 +120,47 @@ pub(super) fn draw(v: Projection, start: Vec2, goal: Vec2, big: bool) {
             );
         }
     }
+}
+#[test]
+fn pin_guidance_expires_on_arrival_or_timeout_and_does_not_leak_into_island_routes() {
+    let goal = vec2(400., 0.);
+    let mut d = Island {
+        marks: vec![goal],
+        player: Vec2::ZERO,
+        world: crate::world::World::seeded(73),
+        ..Default::default()
+    };
+    let mut map = Maps::default();
+    map.guide_pin(&d, goal);
+    d.time += 1199.;
+    assert_eq!(map.target(&d), Some(goal));
+    d.time += 1.;
+    map.refresh_pin(&d);
+    assert!(map.pin_route.is_none());
+    map.guide_pin(&d, goal);
+    d.player = goal - Vec2::X * 80.;
+    map.refresh_pin(&d);
+    d.player = Vec2::ZERO;
+    assert_eq!(map.target(&d), None);
+    map.guide_pin(&d, goal);
+    let isle = d.world.isles[0].p;
+    d.explored.reveal(isle);
+    map.plot(&d, isle);
+    d.time += 1201.;
+    map.refresh_pin(&d);
+    assert_eq!(map.target(&d), Some(isle));
+    map.guide_pin(&d, goal);
+    assert!(map.route.is_none());
+    map.update(
+        &mut d,
+        &Controls {
+            pressed: true,
+            pointer: STOP.center(),
+            ..Default::default()
+        },
+        true,
+    );
+    assert_eq!(map.target(&d), None);
 }
 #[test]
 fn route_is_local_and_fits_both_ends() {

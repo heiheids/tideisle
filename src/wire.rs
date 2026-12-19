@@ -14,7 +14,9 @@ use std::{
 // v19：按访客所在房间同步怪潮，小怪等级映射到三档属性。
 // v20：同步远洋入口选址，避免旧客户端在错误岛屿进出地牢。
 // 三种独立种子和农田待运种子，旧客户端无法正确显示。
-pub const VERSION: u16 = 21;
+// v22：个人销毁格、工作台箱子范围与传送石名称同步。
+// v23：工作台搜索与动态排序后按原始配方序号请求制作。
+pub const VERSION: u16 = 24;
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 pub struct Wire {
     socket: TcpStream,

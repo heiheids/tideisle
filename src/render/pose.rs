@@ -76,7 +76,7 @@ impl Pose {
         let (d, seat) = action;
         let snap = self
             .weapon
-            .filter(|&id| gear::weapon(id))
+            .filter(|&id| gear::weapon(id) || gear::axe(id))
             .and_then(|id| {
                 d.wild
                     .swings
@@ -88,10 +88,19 @@ impl Pose {
                 let life = if s.heavy { 0.32 } else { 0.21 };
                 (((d.time - s.t) / life).clamp(0., 1.).sqrt() * PI).sin()
             });
-        self.paint(walk, icons, p, t, tint, snap);
+        self.paint(walk, icons, p, t, tint, (snap, 0.));
     }
 
-    fn paint(self, walk: &Texture2D, icons: &Texture2D, p: Vec2, t: f32, tint: Color, snap: f32) {
+    pub(super) fn paint(
+        self,
+        walk: &Texture2D,
+        icons: &Texture2D,
+        p: Vec2,
+        t: f32,
+        tint: Color,
+        motion: (f32, f32),
+    ) {
+        let (snap, lift) = motion;
         let step = step(self.face, self.moving, t);
         let row = (self.character * 4 + self.face) as f32 * 40.;
         draw_texture_ex(
@@ -126,7 +135,7 @@ impl Pose {
             2 => (46., 0.08, 1.8),
             // 正背面斜放，避免弓梢横跨脸部；侧面弓身保持竖直。
             4 => (33., 0., 0.),
-            5 => (48., 0.16, 0.),
+            5 => (48., 0.16, 1.55),
             _ => (
                 46.,
                 if profile { FRAC_PI_4 } else { FRAC_PI_4 - 0.60 },
@@ -139,7 +148,11 @@ impl Pose {
             base
         };
         let angle = side * (carry + step.sway * 0.27 * (1. - snap) + arc * snap);
-        let hand = p + step.hand;
+        let hand = if lift > 0. && crate::food::eat_seconds(id).is_some() {
+            p + step.hand.lerp(vec2(side * if profile { 12. } else { 3. }, -39.), lift)
+        } else {
+            p + step.hand
+        };
         let pos = origin(hand, id, side < 0., size);
         draw_texture_ex(
             icons,
@@ -286,7 +299,7 @@ pub(crate) fn preview(art: &super::Art, u: &Ui) {
                     weapon: Some(id),
                 };
                 draw_ellipse(p.x, p.y, 20., 6., 0., Color::new(0., 0., 0., 0.2));
-                pose.paint(&art.walk, &art.icons, p, (f as f32 - 0.5) / 9., WHITE, 0.);
+                pose.paint(&art.walk, &art.icons, p, (f as f32 - 0.5) / 9., WHITE, (0., 0.));
             }
         }
     }

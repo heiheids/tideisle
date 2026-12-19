@@ -5,12 +5,25 @@ use crate::water::Water;
 use macroquad::prelude::*;
 
 const ROCK: usize = 3;
+const COAL: usize = 10;
 
 impl World {
     pub(crate) fn seed_stones(&mut self, seed: u64, water: &Water) {
-        if self.stones_surveyed || self.isles.is_empty() {
+        if self.isles.is_empty() {
             return;
         }
+        if !self.stones_surveyed {
+            self.supplement(seed, water, ROCK);
+            self.stones_surveyed = true;
+        }
+        // 旧档即使完成过石头普查，也需要独立补煤。保留原矿和冷却，不反复重生。
+        if !self.coal_surveyed {
+            self.supplement(seed ^ 0xa461_b3cf_59de, water, COAL);
+            self.coal_surveyed = true;
+        }
+    }
+
+    fn supplement(&mut self, seed: u64, water: &Water, kind: usize) {
         let n = self.isles.len();
         let mut covered = vec![false; n];
         // 只扫描一次。把冷却中的矿和树苗也算入占地，防止下一次刷新重叠。
@@ -21,7 +34,7 @@ impl World {
                     continue;
                 }
                 local[i].push(node.p);
-                if node.kind == ROCK && s.distance(node.p) < 0. {
+                if node.kind == kind && s.distance(node.p) < 0. {
                     covered[i] = true
                 }
             }
@@ -41,14 +54,19 @@ impl World {
                 .collect();
             order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
             let existing = group.len() - order.len();
-            deficit += (3 * group.len()).div_ceil(4).saturating_sub(existing);
+            let target = if kind == COAL {
+                (2 * group.end + 2) / 5 - (2 * group.start + 2) / 5
+            } else {
+                (3 * group.len()).div_ceil(4)
+            };
+            deficit += target.saturating_sub(existing);
             for (_, i) in order {
                 if deficit == 0 {
                     break;
                 }
                 if let Some(p) = self.stone_site(i, &local[i], seed, water) {
                     self.nodes.push(Node {
-                        kind: ROCK,
+                        kind,
                         p,
                         cooldown: 0.,
                     });
@@ -56,8 +74,7 @@ impl World {
                 }
             }
         }
-        // 以后铺地板、挖除地面等操作可以主动封掉刷新点，读档不再另找位置补回。
-        self.stones_surveyed = true;
+
     }
 
     fn stone_site(&self, i: usize, taken: &[Vec2], seed: u64, water: &Water) -> Option<Vec2> {
@@ -105,6 +122,24 @@ mod tests {
                     .any(|n| n.kind == ROCK && w.isles[i].distance(n.p) < 0.)
             })
             .count()
+    }
+    #[test]
+    fn coal_coverage_and_one_time_upgrade() {
+        for seed in [0, 7, 73, 845, u64::MAX] {
+            let mut w = World::seeded(seed);
+            let coverage = |w: &World| w.isles.iter().filter(|s| w.nodes.iter().any(|n| {
+                n.kind == COAL && n.p.distance_squared(s.p) < (s.r*1.16).powi(2) && s.distance(n.p) < 0.
+            })).count();
+            assert!((160..=170).contains(&coverage(&w)), "{seed}: {}", coverage(&w));
+            w.nodes.retain(|n| n.kind != COAL || n.p.length() < 7200.);
+            w.coal_surveyed = false;
+            w.seed_stones(seed, &Water::default());
+            assert!(coverage(&w) >= 160);
+            w.nodes.pop();
+            let len = w.nodes.len();
+            w.seed_stones(seed, &Water::default());
+            assert_eq!(len, w.nodes.len());
+        }
     }
     #[test]
     fn normal_stones_cover_each_belt_and_respawn() {

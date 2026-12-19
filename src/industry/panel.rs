@@ -149,6 +149,44 @@ fn deposit(s: &mut Stack, m: &mut Unit, one: bool) {
     }
 }
 
+/// 仅扫过起始一侧，避免拖过两栏时把刚存进的东西又取出。
+#[derive(Default)]
+pub(crate) struct Sweep(Option<(usize, Vec2, bool)>);
+impl Sweep {
+    pub(crate) fn update(&mut self, d: &mut Island, idx: usize, c: &Controls) -> bool {
+        if !c.shift || !(c.right || c.right_held) || c.back || c.bag || c.pack {
+            self.0 = None;
+            return update(d, idx, c);
+        }
+        let Some(m) = d.world.factory.units.get(idx) else { return true };
+        if matches!(m.id, LATHE | FARM) { return update(d, idx, c); }
+        let p = c.pointer;
+        if !p.is_finite() { self.0 = None; return false; }
+        let (previous, bag) = match self.0 {
+            Some((k, q, bag)) if k == idx && !c.right => (q, bag),
+            _ => (p, p.x < 438.),
+        };
+        self.0 = Some((idx, p, bag));
+        if p == previous && !c.right { return false; }
+        let steps = (p.distance(previous) / 8.).ceil().clamp(1., 240.) as usize;
+        for i in 1..=steps {
+            let point = previous.lerp(p, i as f32 / steps as f32);
+            if (point.x < 438.) != bag { continue; }
+            let m = &mut d.world.factory.units[idx];
+            if bag {
+                if let Some(j) = Grid::Bag.hit(&d.bag, point) { deposit(&mut d.bag[j], m, false); }
+            } else if let Some(j) = input_grid(m.id).hit(&m.input, point) {
+                move_stack(&mut m.input[j], &mut d.bag, false);
+            } else if let Some(j) = output_grid(m.id).hit(&m.output, point) {
+                move_stack(&mut m.output[j], &mut d.bag, false);
+            } else if production::mechanical(m.id) && oil_grid(m.id).cell(0).contains(point) {
+                move_stack(&mut m.lube, &mut d.bag, false);
+            }
+        }
+        false
+    }
+}
+
 pub fn update(d: &mut Island, idx: usize, c: &Controls) -> bool {
     let p = c.pointer;
     if c.back || c.bag || c.pack || c.pressed && CLOSE.contains(p) {
@@ -290,7 +328,7 @@ pub fn draw(d: &Island, idx: usize, u: &Ui) {
         if m.id == LATHE {
             u.tr("机床自动取用背包材料", "Uses inventory materials directly.")
         } else {
-            u.gesture("满格时整堆转移取消，可右键逐个转移", "Not enough space? Right-click to move one.", "满格时整堆转移取消，可长按逐个转移", "Not enough space? Hold to move one.")
+            u.gesture("右键单件 · Shift＋右键滑动整堆转移", "Right: one · Shift + right drag: stacks", "满格时整堆转移取消，可长按逐个转移", "Not enough space? Hold to move one.")
         },
         vec2(232., 598.),
         16,

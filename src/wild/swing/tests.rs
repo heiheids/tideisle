@@ -15,6 +15,28 @@ fn equip(id: usize) -> Island {
     d
 }
 #[test]
+fn axes_hit_without_skills_or_weapon_attributes() {
+    for id in [30, 34, 37] {
+        let mut d = equip(id);
+        preview(&mut d);
+        let p = d.player + vec2(60., -22.);
+        d.wild.animals.truncate(1);
+        let a = &mut d.wild.animals[0];
+        a.p = d.player + Vec2::X * 60.;
+        a.kind = 0;
+        a.hp = 300.;
+        assert!(!gear::weapon(id));
+        assert!(strike(&mut d, p, Some(true)).is_none());
+        attack(&mut d, p).unwrap();
+        let hit = &d.wild.swings[0];
+        assert!(!hit.heavy);
+        assert_eq!(hit.elements, [0; 3]);
+        assert!(hit.procs.iter().all(|&n| n == 0));
+        let damage = 300. - d.wild.animals[0].hp;
+        assert!(damage > 0. && damage <= 20., "{id}: {damage}");
+    }
+}
+#[test]
 fn bow_shoots_empty_space_and_holds_while_strafing() {
     let mut g = Game {
         data: equip(225),

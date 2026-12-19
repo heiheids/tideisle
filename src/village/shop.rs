@@ -420,7 +420,7 @@ pub fn panel(d: &Island, u: &Ui, i: usize, n: usize, status: usize) {
     );
     if job(n) == 2 {
         u.button(machining::OPEN, u.tr("零件加工", "Machine parts"), true);
-        u.button(smith::OPEN, u.tr("武器重铸", "Reforge"), true);
+        u.button(smith::OPEN, u.tr("重铸 / 装备拆解", "Reforge / Salvage"), true);
     }
 }
 

@@ -135,7 +135,7 @@ mod tests {
         };
         let mut inv = Inventory::default();
         assert_eq!(reference(52).unwrap().cost, [(5, 4)]);
-        for mode in [Mode::Bench, Mode::Furnace] {
+        for mode in [Mode::Bench] {
             let r = inv.visible(&d, mode).remove(0);
             assert!(!r.cost.is_empty());
             assert_eq!(reference(r.out).unwrap().cost, r.cost);

@@ -48,6 +48,7 @@ mod ocean_zone;
 mod orchard;
 mod panels;
 mod pause;
+mod profiles;
 mod progress;
 mod render;
 mod rest;
@@ -229,7 +230,13 @@ async fn main() {
             save::import_old(&dir, version);
         }
     }
+    use profiles::{After, Page as FrontPage};
     let mut entries = if preview { vec![] } else { save::list(&dir) };
+    let mut front = if preview {
+        profiles::Front::demo()
+    } else {
+        profiles::Front::open(&dir, &entries)
+    };
     let mut g = Game::default();
     let mut menu = true;
     let mut home = !preview || title_demo;
@@ -294,6 +301,7 @@ async fn main() {
             world_view.interface(g.data.settings.ui_scale)
         };
         let playing = !preview
+            && front.page == FrontPage::Closed
             && !home
             && !menu
             && !network.open
@@ -320,6 +328,7 @@ async fn main() {
                 if home
                     || menu
                     || network.open
+                    || front.page != FrontPage::Closed
                     || overlay.is_some()
                     || page.is_some()
                     || hub.screen != pause::Screen::Closed
@@ -355,12 +364,15 @@ async fn main() {
         c.no_follow = !g.data.settings.follow;
         let mut quit = is_quit_requested();
         let mut event = Event::None;
+        let mut create = None;
+        let mut setup = false;
         let old = g.data.settings;
         let language = g.data.en;
         let mute = g.data.mute;
         let old_id = g.data.id;
         let visiting = network.visiting();
         let mut reset_session = false;
+        let mut host_started = None;
         let mut outgoing = None;
         let mut host_played = false;
         network.begin(&mut g);
@@ -622,9 +634,11 @@ async fn main() {
                 }
                 44 => {
                     g.data.add_hero("云帆".into(), 1);
-                    overlay = Some(menus::Overlay::Roster(0));
+                    overlay = None;
+                    front.show(FrontPage::Switch);
                 }
                 47 => {
+                    front.show(FrontPage::Closed);
                     overlay = None;
                     g.data.world.fires = vec![g.data.player + vec2(80., 0.)];
                     g.mode = Some(Mode::Kitchen(0));
@@ -661,7 +675,7 @@ async fn main() {
                     for id in (222..=267).chain(268..=273) {
                         items::add(&mut g.data.bag, id, 1);
                     }
-                    g.mode = Some(Mode::Furnace);
+                    g.mode = Some(Mode::Furnace(0));
                     inv.preview_forge(&g.data);
                 }
                 59 => {
@@ -712,10 +726,10 @@ async fn main() {
                 }
                 74 => {
                     page = None;
-                    network.open = true;
+                    front.online_here(&g.data);
                 }
                 77 => {
-                    network.open = false;
+                    front.show(FrontPage::Closed);
                     inv = Inventory::default();
                     inv.sheet = true;
                     g.mode = Some(Mode::Bag);
@@ -758,12 +772,12 @@ async fn main() {
                     g.data.seed = Some(2380007);
                     g.data.spirit = false;
                     g.mode = None;
-                    network.open = false;
+                    front.show(FrontPage::Closed);
                     match frame {
                         258..=260 => hub.screen = pause::Screen::Menu,
                         261..=263 => hub.screen = pause::Screen::Leave,
                         264..=266 => {
-                            hub.screen = pause::Screen::Setup;
+                            hub.setup(false);
                             hub.seed = "2380007".into();
                             hub.mode = rules::Mode::Hardcore;
                         }
@@ -807,7 +821,7 @@ async fn main() {
                         279..=281 => {
                             page = Some(Page::Settings);
                         }
-                        282..=284 => network.open = true,
+                        282..=284 => front.online_here(&g.data),
                         _ => {
                             big = true;
                         }
@@ -817,7 +831,9 @@ async fn main() {
                     menu = false;
                     page = None;
                     g.mode = None;
-                    network.open = frame >= 255;
+                    if frame >= 255 {
+                        front.online_here(&g.data);
+                    }
                     let d = &mut g.data;
                     d.player = world::SPAWN;
                     d.time = if (246..249).contains(&frame) {
@@ -1311,8 +1327,10 @@ async fn main() {
                         data: save::Island {
                             id,
                             seed: Some(seed),
+                            title: hub.title().to_owned(),
                             rules: hub.mode,
                             creative_origin: hub.mode.creative(),
+                            profile: front.current().map_or(0, |h| h.id),
                             character: l.character,
                             name: l.name.clone(),
                             en: l.en,
@@ -1326,6 +1344,10 @@ async fn main() {
                     };
                     if persist(&mut fresh, &dir, false) {
                         g = fresh;
+                        home = false;
+                        if !preview {
+                            front.remember(id);
+                        }
                         preferences = Default::default();
                         menu = false;
                         hub = Default::default();
@@ -1343,8 +1365,13 @@ async fn main() {
                 Action::Settings => page = Some(Page::Settings),
                 Action::Help => page = Some(Page::Help),
                 Action::Network => {
-                    if !g.data.spirit && (network.active() || persist(&mut g, &dir, false)) {
-                        network.open = true;
+                    if !g.data.spirit {
+                        if network.active() {
+                            network.open = true;
+                        } else {
+                            front.online_here(&g.data);
+                        }
+                        hub.error = false;
                         hub.screen = Screen::Closed;
                         while get_char_pressed().is_some() {}
                     }
@@ -1394,12 +1421,99 @@ async fn main() {
             && c.pressed
             && lan::tab().contains(c.pointer)
         {
-            if !network.active() {
-                persist(&mut g, &dir, false);
-            }
             g.stop();
             network.open = true;
             while get_char_pressed().is_some() {}
+        } else if front.page == FrontPage::Network {
+            use profiles::Connect;
+            match front.network(&entries, &c) {
+                Connect::None => (),
+                Connect::Back => front.show(FrontPage::Closed),
+                // 局内开房直接绑定运行中的 Game，不能从磁盘重载或切换角色。
+                Connect::OpenCurrent(pw) => {
+                    if let Err(msg) = network.host(&pw, front.net.limit()) {
+                        front.net.error = msg;
+                    } else if !persist(&mut g, &dir, false) {
+                        network.leave(&mut g, &mut inv);
+                        front.net.error = "无法保存当前世界 / Could not save this world".into();
+                    } else {
+                        front.net = Default::default();
+                        front.show(FrontPage::Closed);
+                        host_started = Some(Cue::Tap);
+                    }
+                }
+                Connect::Host(id, pw) => {
+                    if let Some(mut data) = save::load(&dir, id).filter(|d| !d.spirit)
+                        && front.current().is_some_and(|h| h.enter(&mut data))
+                    {
+                        match network.host(&pw, front.net.limit()) {
+                            Err(msg) => front.net.error = msg,
+                            Ok(()) => {
+                                preferences.apply(&mut data);
+                                g = Game {
+                                    data,
+                                    dirty: true,
+                                    ..Default::default()
+                                };
+                                host_started = Some(Cue::Start);
+                                home = false;
+                                menu = false;
+                                reset_session = true;
+                                inv = Default::default();
+                                front.remember(id);
+                                front.net = Default::default();
+                                front.show(FrontPage::Closed);
+                            }
+                        }
+                    } else {
+                        front.net.error = "无法读取存档 / Cannot load island".into();
+                    }
+                }
+                Connect::Join(addr, pw) => {
+                    if let Some(p) = front.current() {
+                        // 访客身份只传给握手。即使选了别的角色，也不会改动当前岛的玩家资料。
+                        if !home && !persist(&mut g, &dir, false) {
+                            front.net.error = "无法保存当前世界 / Could not save this world".into();
+                        } else {
+                            match network.join(&mut g, &addr, pw, p) {
+                                Err(msg) => front.net.error = msg,
+                                Ok(()) => {
+                                    front.from_title = home;
+                                    home = false;
+                                    menu = false;
+                                    front.remember(0);
+                                    front.show(FrontPage::Closed);
+                                    front.net = Default::default();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if front.page != FrontPage::Closed {
+            match front.update(&c) {
+                profiles::Action::None => (),
+                profiles::Action::Close => front.show(FrontPage::Closed),
+                profiles::Action::Create => create = Some(After::Profiles(front.page)),
+                profiles::Action::Play => {
+                    match front.page {
+                        FrontPage::Switch => {
+                            if front.current().is_some_and(|h| h.enter(&mut g.data)) {
+                                reset_session = true;
+                                g.stop();
+                                g.ttl = 0.;
+                                g.drops.clear();
+                                inv = Default::default();
+                                front.remember(g.data.id);
+                                persist(&mut g, &dir, false);
+                            }
+                        }
+                        FrontPage::New => setup = true,
+                        _ => front.remember(0),
+                    }
+                    front.show(FrontPage::Closed);
+                }
+            }
         } else if let Some(m) = &mut overlay {
             use menus::{Action, Overlay};
             let keys = matches!(m, Overlay::Keys(_) | Overlay::Sizes);
@@ -1411,35 +1525,48 @@ async fn main() {
                         page = Some(Page::Settings);
                     }
                 }
-                Action::Select(i) => {
-                    reset_session = g.data.swap_hero(i) && i != 0;
-                    g.stop();
-                    g.drops.clear();
-                    g.ttl = 0.;
-                    overlay = None;
-                    persist(&mut g, &dir, false);
-                }
-                Action::Create => {
-                    overlay = None;
-                    l = lobby::Lobby::new();
-                    l.en = g.data.en;
-                    menu = true;
-                    adding = true;
-                }
             }
-        } else if let Some(p) = page {
+        } else if let Some(p) = page.filter(|_| !adding) {
             if p == Page::Help {
                 panels.book.search_input(&mut c);
             }
-            event = panels.update(p, &mut g.data, &entries, &c)
+            if p == Page::Saves
+                && panels.pending.is_none()
+                && !preview
+                && front.empty()
+                && !front.failed
+            {
+                create = Some(After::Saves);
+            } else if p != Page::Saves || panels.pending.is_some() || !front.strip_click(&c) {
+                let old_selection = panels.selected;
+                event = panels.update(p, &mut g.data, &entries, &c);
+                if p == Page::Saves
+                    && panels.selected != old_selection
+                    && let Some(id) = panels.selected
+                {
+                    front.select_last(id);
+                }
+            }
         } else if home {
             use title::Choice::*;
             if let Some(choice) = title.update(&c, !entries.is_empty()) {
                 g.cue = Some(Cue::Tap);
                 match choice {
-                    Resume => event = Event::Load(entries[0].id),
+                    Resume => {
+                        front.select_last(entries[0].id);
+                        event = Event::Load(entries[0].id);
+                    }
+                    Characters => front.show(FrontPage::Manage),
+                    Online => {
+                        if front.empty() {
+                            create = Some(After::Profiles(FrontPage::Network))
+                        } else {
+                            front.online(&entries)
+                        }
+                    }
                     New => event = Event::New,
                     Saves => {
+                        front.select_last(0);
                         panels = Default::default();
                         page = Some(Page::Saves);
                     }
@@ -1453,29 +1580,38 @@ async fn main() {
                 ResultAction::None => (),
                 ResultAction::Tap => g.cue = Some(Cue::Tap),
                 ResultAction::Continue => {
-                    if adding {
-                        adding = false;
-                        menu = false;
-                        overlay = Some(menus::Overlay::Roster(0));
-                    } else {
-                        home = true;
-                        g.data.en = l.en;
+                    home = g.data.id == 0;
+                    menu = home;
+                    g.data.en = l.en;
+                    if adding
+                        && let After::Profiles(p) = front.after
+                        && p != FrontPage::Network
+                    {
+                        front.show(p);
                     }
+                    adding = false;
                 }
                 ResultAction::Start => {
                     if adding {
-                        if g.data.add_hero(l.name.clone(), l.character) {
-                            reset_session = true;
+                        if front.create(&l.name, l.character) {
                             adding = false;
-                            menu = false;
-                            g.stop();
-                            g.ttl = 0.;
-                            g.drops.clear();
-                            persist(&mut g, &dir, false);
+                            home = g.data.id == 0;
+                            menu = home;
+                            g.data.en = l.en;
+                            match front.after {
+                                After::Title => (),
+                                After::Setup => setup = true,
+                                After::Saves => page = Some(Page::Saves),
+                                After::Load(id) => event = Event::Load(id),
+                                After::Profiles(FrontPage::Network) => front.online(&entries),
+                                After::Profiles(p) => front.show(p),
+                            }
+                        } else {
+                            l.rejected(front.failed);
                         }
                     } else {
                         g.data.en = l.en;
-                        hub.setup();
+                        hub.setup(l.en);
                         while get_char_pressed().is_some() {}
                     }
                 }
@@ -1513,13 +1649,21 @@ async fn main() {
             inv = Inventory::default();
         } else if let Some(m) = g.mode {
             // 炉火不能因为打开面板而停下；联机时统一由 Room 所在的主机推进。
-            if !network.active() && matches!(m, Mode::Kitchen(_) | Mode::Oven(_)) {
+            if !network.active() && matches!(m, Mode::Kitchen(_) | Mode::Oven(_) | Mode::Furnace(_))
+            {
                 g.update(&input::Controls::default(), dt);
                 elapsed += dt;
                 if elapsed >= 15. && g.data.settings.autosave {
                     persist(&mut g, &dir, false);
                     elapsed = 0.;
                 }
+            } else if !network.active() && g.data.stats.meal_until > g.data.time {
+                // 普通背包暂停世界，但不能让食物冷却永远停在三秒。
+                g.data.stats.meal_until = (g.data.stats.meal_until - dt).max(g.data.time);
+            }
+            let meal_before = g.data.stats.meal_until;
+            if !network.visiting() {
+                inv.bench_at = g.station_at.filter(|_| m == Mode::Bench);
             }
             inv.search_input(&g.data, m, &mut c, network.visiting());
             if network.visiting() {
@@ -1528,6 +1672,8 @@ async fn main() {
                 g.mode = None;
                 inv = Inventory::default();
                 g.cue = Some(Cue::Tap)
+            } else if g.data.stats.meal_until > meal_before {
+                g.cue = Some(Cue::Eat);
             }
         } else {
             let mini =
@@ -1561,7 +1707,8 @@ async fn main() {
                 if network.active() {
                     network.open = true
                 } else {
-                    overlay = Some(menus::Overlay::Roster(0))
+                    front.select_last(g.data.id);
+                    front.show(FrontPage::Switch)
                 }
             } else if btn == Some(2) || (c.back && g.work.is_none() && !g.line.active()) {
                 g.stop();
@@ -1610,6 +1757,9 @@ async fn main() {
         if reset_session {
             g.feed = Default::default();
         }
+        if let Some(cue) = host_started {
+            network.copy_address(&mut g, cue);
+        }
         network.step(&mut g, &mut inv, outgoing, dt, host_played);
         // 访客资料由房主保管。断线后立即提交包括离线角色的整个岛，避免丢失两次自动保存之间的交易。
         if !preview
@@ -1636,6 +1786,14 @@ async fn main() {
             sealed = false;
         }
         if visiting && !network.visiting() {
+            if front.from_title {
+                front.from_title = false;
+                home = true;
+                menu = true;
+                front.online(&entries);
+                front.net.error =
+                    "已离开房间，若未加入请检查密码及房主确认 / Disconnected or refused".into();
+            }
             hub = Default::default();
             overlay = None;
             page = None;
@@ -1658,7 +1816,8 @@ async fn main() {
                     _ => None,
                 };
                 let result = save::backup::choose(&dir, export, g.data.en);
-                if result.imported().is_some() {
+                if let Some(id) = result.imported() {
+                    front.import(id);
                     entries = save::list(&dir);
                 }
                 panels.transfer(result, &entries);
@@ -1698,9 +1857,22 @@ async fn main() {
             }
             Event::Load(_) | Event::New => {
                 page = None;
-                if persist(&mut g, &dir, false) {
+                if !preview && front.empty() {
+                    create = Some(if let Event::Load(id) = event {
+                        After::Load(id)
+                    } else {
+                        After::Setup
+                    });
+                } else if !preview && event == Event::New {
+                    front.show(FrontPage::New);
+                } else if persist(&mut g, &dir, false) {
                     if let Event::Load(id) = event {
-                        if let Some(mut data) = save::load(&dir, id) {
+                        if let Some(mut data) = save::load(&dir, id)
+                            && (preview || front.current().is_some_and(|h| h.enter(&mut data)))
+                        {
+                            if !preview {
+                                front.remember(id);
+                            }
                             preferences.apply(&mut data);
                             reset_session = true;
                             home = false;
@@ -1735,6 +1907,33 @@ async fn main() {
                     }
                 }
             }
+        }
+        if let Some(after) = create {
+            if front.failed {
+                front.show(FrontPage::Manage);
+            } else {
+                front.after = after;
+                front.show(FrontPage::Closed);
+                if !matches!(after, After::Profiles(FrontPage::Manage)) {
+                    page = None;
+                }
+                home = false;
+                menu = true;
+                adding = true;
+                l = lobby::Lobby::new();
+                l.en = g.data.en;
+                while get_char_pressed().is_some() {}
+            }
+        }
+        if setup && let Some(h) = front.current() {
+            l.name.clone_from(&h.name);
+            l.character = h.character;
+            l.en = g.data.en;
+            home = true;
+            menu = true;
+            page = None;
+            hub.setup(l.en);
+            while get_char_pressed().is_some() {}
         }
         // 加载、切换同岛角色和加入房间都可能替换当前身份，在所有入口之后重置私人界面。
         if reset_session || old_id != g.data.id || visiting != network.visiting() {
@@ -1836,7 +2035,10 @@ async fn main() {
                 &u,
                 t,
                 !entries.is_empty(),
-                page.is_some() || overlay.is_some(),
+                page.is_some()
+                    || overlay.is_some()
+                    || front.page != FrontPage::Closed
+                    || hub.screen != pause::Screen::Closed,
             );
             None
         } else {
@@ -1852,6 +2054,9 @@ async fn main() {
             }
             network.party(&g, &world_ui, &art.walk);
             horizon::draw(g.data.player, g.origin(), t, &world_ui);
+            if !menu {
+                atlas.draw_pin_arrow(&g.data, g.origin());
+            }
             view.activate();
             // 房客的相册与本地存档分目录，远端岛号相同也不会混入本地导出。
             if trophy::raising(&g) && !menu {
@@ -1874,13 +2079,20 @@ async fn main() {
             })
         };
         if network.open {
-            network.draw(&u);
+            network.draw(&u, g.data.slot_title());
+        } else if front.page == FrontPage::Network {
+            front.draw_network(&entries, &u, &art.people)
+        } else if front.page != FrontPage::Closed {
+            front.draw(&u, &art.people, &g.data)
         } else if let Some(m) = &overlay {
-            m.draw(&g.data, &u, &art.people)
-        } else if let Some(p) = page {
-            panels.draw(p, &g.data, &entries, &u)
+            m.draw(&g.data, &u)
+        } else if let Some(p) = page.filter(|_| !adding) {
+            panels.draw(p, &g.data, &entries, &u);
+            if p == Page::Saves && panels.pending.is_none() {
+                front.strip(&u, &art.people);
+            }
         } else if hub.screen != pause::Screen::Closed {
-            hub.draw(&g.data, &u);
+            hub.draw(&g.data, &u, network.active());
         } else if g.data.spirit {
             crate::viewport::veil(Color::new(0.14, 0.37, 0.48, 0.28));
             u.boxy(Rect::new(366., 35., 548., 55.), ui::INK);
@@ -1906,7 +2118,12 @@ async fn main() {
         } else if let Some(m) = g.mode {
             inv.draw(&g.data, m, &u)
         } else {
-            hud::draw(&g, &u, view.convert(u.cursor, &world_view));
+            hud::draw_session(
+                &g,
+                &u,
+                view.convert(u.cursor, &world_view),
+                network.active(),
+            );
             chat.draw(&u, c.alt && g.placing().is_some());
             network.badge(&u);
             if g.data.settings.show_map {

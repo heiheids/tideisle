@@ -14,6 +14,11 @@ fn option(row: usize, outer: bool) -> Rect {
         29.,
     )
 }
+pub(crate) fn is_button(p: Vec2) -> bool {
+    let row = ((p.y - 190.) / 58.).floor();
+    let in_row = p.y >= 190. && (((p.y - 190.) % 58.) <= 29. || !(p.y - 190.).is_finite());
+    KEY.contains(p) || HUNT.contains(p) || in_row && row.is_finite() && (0. ..3.).contains(&row) && [option(row as usize,false), option(row as usize,true)].iter().any(|r|r.contains(p)) || GREAT.iter().any(|&t| great_button(t).contains(p))
+}
 fn gate(d: &Island, biome: Biome, outer: bool) -> Option<Vec2> {
     let islands = &d.world.isles;
     islands

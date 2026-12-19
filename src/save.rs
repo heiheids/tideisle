@@ -42,6 +42,9 @@ pub struct Settings {
     pub show_map: bool,
     /// 普通建筑可选吸附；填海和单株种植使用各自的固定格距。
     pub snap: bool,
+    /// 显示世界大小网格辅助线。
+    #[serde(default)]
+    pub show_grid: bool,
     pub keys: Bindings,
 }
 impl Default for Settings {
@@ -56,6 +59,7 @@ impl Default for Settings {
             follow: true,
             show_map: true,
             snap: false,
+            show_grid: false,
             keys: Bindings::default(),
         }
     }
@@ -63,6 +67,8 @@ impl Default for Settings {
 
 #[derive(Serialize, Deserialize)]
 pub struct Island {
+    /// 只表示角色身份。物资、技能和探索数据仍随各岛保存。
+    #[serde(default)] pub profile:u64,
     /// 炉膛、睡眠和时钟均属于世界，换角色时绝不能与个人背包一起交换。
     #[serde(default)]
     pub kitchens: Vec<crate::kitchen::Stove>,
@@ -119,6 +125,9 @@ pub struct Island {
     pub residual: f64,
     pub bag: Bag,
     pub gear: Bag,
+    /// 最近销毁物品，可在销毁格取回；随角色存档。
+    #[serde(default)]
+    pub trash: Option<Stack>,
     pub selected: usize,
     /// 个人铺设朝向；联机切座时随背包交换，旧档默认向右。
     #[serde(default)]
@@ -148,6 +157,7 @@ pub struct Island {
     #[serde(default)]
     pub others: Vec<Hero>,
     #[serde(default)]
+    /// 新世界独立命名。旧档未命名时沿用首位岛民名，换人后也保持不变。
     pub title: String,
 }
 impl Default for Island {
@@ -174,6 +184,7 @@ impl Default for Island {
             strand: Default::default(),
             id: 0,
             name: String::new(),
+            profile:0,
             character: 0,
             en: false,
             mute: false,
@@ -186,6 +197,7 @@ impl Default for Island {
             residual: 0.,
             bag: vec![Stack::default(); 64],
             gear: vec![Stack::default(); 7],
+            trash: None,
             selected: 0,
             belt_direction: 0,
             barrier_vertical: false,
@@ -205,6 +217,7 @@ impl Default for Island {
 /// 非活动角色只保存个人字段，不复制地图、箱子或世界时间。
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Hero {
+    #[serde(default)] pub profile:u64,
     #[serde(default)]
     pub last_sleep: Option<Vec2>,
     #[serde(default)]
@@ -238,6 +251,9 @@ pub struct Hero {
     pub player: Vec2,
     pub bag: Bag,
     pub gear: Bag,
+    /// 最近销毁物品，可在销毁格取回；随角色存档。
+    #[serde(default)]
+    pub trash: Option<Stack>,
     pub selected: usize,
     /// 个人铺设朝向；联机切座时随背包交换，旧档默认向右。
     #[serde(default)]
@@ -263,6 +279,7 @@ impl Default for Hero {
             bonds: Default::default(),
             vaults: 0,
             name: String::new(),
+            profile:0,
             character: 0,
             player: SPAWN,
             explored: Default::default(),
@@ -270,6 +287,7 @@ impl Default for Hero {
             pin_labels: vec![],
             bag: vec![Stack::default(); 64],
             gear: vec![Stack::default(); 7],
+            trash: None,
             selected: 0,
             belt_direction: 0,
             barrier_vertical: false,
@@ -333,6 +351,7 @@ impl Island {
         if self.title.trim().is_empty() {
             self.title.clone_from(&self.name);
         }
+        swap(&mut self.profile,&mut h.profile);
         swap(&mut self.name, &mut h.name);
         swap(&mut self.character, &mut h.character);
         swap(&mut self.player, &mut h.player);
@@ -341,6 +360,7 @@ impl Island {
         swap(&mut self.pin_labels, &mut h.pin_labels);
         swap(&mut self.bag, &mut h.bag);
         swap(&mut self.gear, &mut h.gear);
+        swap(&mut self.trash, &mut h.trash);
         swap(&mut self.selected, &mut h.selected);
         swap(&mut self.belt_direction, &mut h.belt_direction);
         swap(&mut self.barrier_vertical, &mut h.barrier_vertical);
@@ -604,6 +624,9 @@ pub(crate) fn valid(d: &Island) -> bool {
         && d.water.valid()
         && d.treasure.valid()
         && d.wild.valid()
+        && d.trash.iter().chain(d.others.iter().filter_map(|h| h.trash.as_ref())).all(|s| {
+            s.n > 0 && s.n <= items::stack_limit(s.id) && stacks(std::slice::from_ref(s))
+        })
         && d.heroes().all(|h| {
             !h.name.trim().is_empty()
                 && h.character < 4
@@ -659,6 +682,21 @@ pub(crate) fn valid(d: &Island) -> bool {
                 && d.world.nodes.iter().any(|n| n.kind < 2 && n.p == s.p)
         })
         && crate::industry::valid(&d.world)
+        && d.world.waystone_names.iter().all(|(&i, name)| {
+            d.world.built.get(i).is_some_and(|s| s.id == crate::travel::STONE)
+                && !name.is_empty() && name.chars().count() <= crate::travel::NAME_LEN
+                && !name.chars().any(char::is_control)
+        })
+        && d.world.smelts.iter().all(|(&i, b)| {
+            d.world.built.get(i).is_some_and(|s| s.id == 7) && b.valid(d.time)
+        })
+        && d.world.chest_locks.iter().all(|(k, locks)| {
+            d.world.built.get(*k).is_some_and(|site| {
+                site.id == 8 && locks.iter().all(|(&i, &id)| {
+                    id < crate::items::LIMIT && site.chest.get(i).is_some_and(|s| s.n == 0 || s.id == id)
+                })
+            })
+        })
         && d.world.built.iter().all(|s| {
             (matches!(s.id,0..=9|13..=18)
                 || crate::settlement::crop(s.id)
@@ -1242,4 +1280,24 @@ fn import_v17_without_new_fields_then_roundtrip_seeds_and_scale() {
     assert_eq!(loaded.settings.view_range, 2);
     assert_eq!(fs::read(&paths(&old, d.id)[0]).unwrap(), bytes);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn titled_world_survives_character_changes_and_duplicate_names(){
+    let temp=std::env::temp_dir().join(format!("tide-title-{}",getrandom::u64().unwrap()));
+    let mut d=Island{id:41,name:"阿澈".into(),title:"新的世界".into(),..Default::default()};
+    store(&temp,&d).unwrap();
+    assert!(d.add_hero("小满".into(),2));
+    assert_eq!(d.slot_title(),"新的世界");
+    d.id=42;
+    store(&temp,&d).unwrap();
+    let entries=list(&temp);
+    assert_eq!(entries.len(),2);
+    assert!(entries.iter().all(|e|e.name=="新的世界"));
+    assert_eq!(load(&temp,41).unwrap().name,"阿澈");
+    assert_eq!(load(&temp,42).unwrap().name,"小满");
+    d.title.clear();
+    assert!(d.swap_hero(1));
+    assert_eq!(d.slot_title(),"小满");
+    fs::remove_dir_all(temp).unwrap();
 }

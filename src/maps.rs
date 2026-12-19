@@ -5,11 +5,11 @@ use macroquad::prelude::*;
 pub const MINI: Rect = rect(16., 16., 190., 166.);
 const SMALL: Rect = rect(21., 48., 180., 129.);
 const CHART: Rect = rect(83., 111., 782., 518.);
-const CLOSE: Rect = rect(1078., 53., 118., 40.);
-const HOME: Rect = rect(719., 53., 146., 40.);
-const LOCATE: Rect = rect(576., 53., 132., 40.);
-const PLUS: Rect = rect(522., 53., 42., 40.);
-const MINUS: Rect = rect(468., 53., 42., 40.);
+pub(super) const CLOSE: Rect = rect(1078., 53., 118., 40.);
+pub(super) const HOME: Rect = rect(719., 53., 146., 40.);
+pub(super) const LOCATE: Rect = rect(576., 53., 132., 40.);
+pub(super) const PLUS: Rect = rect(522., 53., 42., 40.);
+pub(super) const MINUS: Rect = rect(468., 53., 42., 40.);
 const LIMIT: f32 = crate::world::LIMIT;
 const FIT: f32 = 248. / LIMIT;
 const INK: u32 = 0x092737;
@@ -47,6 +47,16 @@ struct Projection {
     scale: f32,
 }
 impl Projection {
+    fn clamp_pin(&self, p: Vec2) -> Vec2 {
+        let inner = inset(self.area, 18.);
+        let y = p.y.clamp(inner.y + 19., inner.bottom());
+        let x = if (inner.y + 30. .. inner.bottom() - 30.).contains(&y) {
+            inner.right() - 66.
+        } else {
+            inner.right()
+        };
+        vec2(p.x.clamp(inner.x, x), y)
+    }
     fn screen(self, p: Vec2) -> Vec2 {
         middle(self.area) + (p - self.center) * self.scale
     }
@@ -73,15 +83,17 @@ fn zoomed(s: f32, delta: f32, lo: f32, hi: f32) -> f32 {
 mod exploration;
 pub use exploration::Exploration;
 pub const MAX_PINS: usize = 512;
-mod pins;
+pub(crate) mod pins;
 pub(crate) use pins::{Label, valid_labels};
-mod gates;
-mod hunts;
-mod offshore;
+pub(super) mod gates;
+pub(super) mod hunts;
+pub(super) mod offshore;
 mod route;
 pub struct Maps {
     hunts: bool,
     route: Option<Vec2>,
+    // 点击标记显示临时方向箭头；到期或靠近目标后自动清除。
+    pin_route: Option<route::PinRoute>,
     view: Projection,
     mini_scale: f32,
     // 记录拖动起始键，避免释放中键后被仍按着的左键接管。
@@ -97,6 +109,7 @@ impl Default for Maps {
         Self {
             hunts: false,
             route: None,
+            pin_route: None,
             view: Projection {
                 area: CHART,
                 center: Vec2::ZERO,
@@ -119,8 +132,7 @@ fn closest(marks: &[Vec2], v: Projection, cursor: Vec2) -> Option<usize> {
         .enumerate()
         .map(|(i, &m)| {
             let p = v.screen(m);
-            let inner = inset(v.area, 18.);
-            let rendered = p.clamp(inner.point(), inner.point() + inner.size());
+            let rendered = v.clamp_pin(p);
             let near = if v.area.contains(p) {
                 cursor
                     .distance_squared(rendered + vec2(3., -5.))
@@ -135,14 +147,14 @@ fn closest(marks: &[Vec2], v: Projection, cursor: Vec2) -> Option<usize> {
         .map(|(i, _)| i)
 }
 impl Maps {
-    /// 新角色尚无远航足迹，全图下出生点只有几像素。首次开图展示附近，
-    /// 再次打开时保留玩家选择的视口和手册刚刚规划的航线。
+    /// 每次打开都定位玩家；保留导航目标和已选缩放。
     pub fn open(&mut self, d: &Island) {
         self.drag = None;
         self.shape = None;
         self.draft = None;
+        self.show_all = false;
+        self.view.center = crate::ruins::at(&d.world, d.player).map_or(bounded(d.player), |r| r.isle.p);
         if !self.opened && self.target(d).is_none() {
-            self.view.center = route::origin(d);
             self.view.scale = 0.34;
         }
         self.opened = true;
@@ -154,11 +166,12 @@ impl Maps {
             || d.spirit
             || !c.right
             || !CHART.contains(c.pointer)
+            || closest(&d.marks, self.view, c.pointer).is_some()
         {
             return None;
         }
         // 避让后的徽章并不位于实际岛心，直接右键应到对应岛，而非投影下的海面。
-        if let Some(isle) = gates::hit(&gates::layout(self.view, d), c.pointer) {
+        if self.shape.is_none() && let Some(isle) = gates::hit(&gates::layout(self.view, d), c.pointer) {
             return Some(isle.p);
         }
         let q = self.view.world(c.pointer);
@@ -170,6 +183,7 @@ impl Maps {
             self.drag = None;
             return big && (c.back || c.map || c.pressed);
         }
+        self.refresh_pin(d);
         if !big {
             self.drag = None;
             if MINI.contains(p - crate::viewport::corner()) {
@@ -189,12 +203,14 @@ impl Maps {
             self.drag = None;
             return false;
         }
-        if c.pressed && self.route.is_some() && route::STOP.contains(p) {
+        if c.pressed && route::STOP.contains(p) && self.target(d).is_some() {
             self.route = None;
+            self.pin_route = None;
             self.drag = None;
             return false;
         }
-        if c.pressed && self.select(d, p) || self.pin_click(d, c) {
+        if (c.pressed && self.select(d, p)) || self.pin_click(d, c) {
+            self.drag = None;
             return false;
         }
         let v = &mut self.view;
@@ -355,11 +371,10 @@ impl Maps {
                 ui.text(s, p + vec2(67., 0.), 17, PAPER, 102.);
             }
             block(rect(903., 252., 273., 2.), 0x326a73);
-            let pin_tip = if d.rules.creative() {
-                ui.gesture("再点选中图形可恢复传送", "Click selected icon to teleport again", "再点选中图形可恢复传送", "Tap selected icon to teleport again")
-            } else {
-                ui.gesture("选图形右键放置，左键改名", "Right: place · Left: rename", "选图形长按标记，点按改名", "Hold to pin · Tap to rename")
-            };
+            let pin_tip = ui.gesture(
+                "标记：左键导航 · 右键改名或删除", "Pin: left guide · right rename/delete",
+                "标记：点按导航 · 长按改名或删除", "Pin: tap guide · hold rename/delete",
+            );
             for (row, text) in [
                 ui.tr("航海笔记", "Chart notes"),
                 if d.rules.creative() {
@@ -439,12 +454,16 @@ impl Maps {
         }
         if let Some(goal) = self.target(d) {
             ui.button(route::STOP, ui.tr("结束导航", "End route"), false);
-            let island = d.world.isles.iter().find(|i| i.p == goal).unwrap();
+            let title = if self.pin_route.is_some() {
+                pins::title(d, goal, ui)
+            } else {
+                d.world.isles.iter().find(|i| i.p == goal).map_or("", |i| i.title(ui.en))
+            };
             ui.text(
                 &format!(
                     "{} · {} · {}",
                     ui.tr("直线参考", "Direct bearing"),
-                    island.title(ui.en),
+                    title,
                     offshore::distance(goal - route::origin(d), ui.en)
                 ),
                 vec2(535., 655.),
@@ -456,7 +475,7 @@ impl Maps {
         }
         if d.rules.creative() && self.shape.is_none() && self.draft.is_none() {
             ui.text(
-                ui.gesture("右键海图传送    /    点击顶部图形后右键标记    /    中键拖动", "Right-click: teleport    /    Select a shape to mark    /    Middle drag: pan", "长按海图传送    /    选图形后长按标记    /    单指拖动    /    双指缩放", "Hold to teleport    /    Select a shape and hold to pin    /    Drag to pan    /    Pinch to zoom"),
+                ui.gesture("右键空白传送 · 选图形后右键放置 · 左键标记导航 · 右键标记改名", "Right: teleport · Pick a shape to place · Pin: left to guide, right to rename", "长按空白传送 · 选图形后长按放置 · 点按标记导航 · 长按标记改名", "Hold: teleport · Pick a shape to place · Pin: tap to guide, hold to rename"),
                 vec2(640., 655.),
                 18,
                 GOLD,
@@ -464,7 +483,15 @@ impl Maps {
             );
             return;
         }
-        ui.text(ui.gesture("滚轮缩放   /   左键或中键拖动   /   右键放置   /   左键编辑标记   /   Esc 关闭", "Wheel: zoom    /    Left or middle drag: pan    /    Right: place    /    Left: edit    /    Esc: close", "单指拖动    /    双指缩放    /    选图形后长按标记    /    点按编辑标记", "Drag to pan    /    Pinch to zoom    /    Pick a shape and hold to pin    /    Tap a pin to edit"),vec2(640.,655.),18,PAPER,1096.);
+        ui.text(
+            ui.gesture(
+                "右键空白放置 · 左键标记导航 · 右键标记改名 · 再点图形取消选择",
+                "Right: place · Pin: left guide, right rename · Click selected shape to deselect",
+                "长按空白放置 · 点按标记导航 · 长按标记改名 · 再点图形取消选择",
+                "Hold: place · Pin: tap guide, hold rename · Tap selected shape to deselect",
+            ),
+            vec2(640., 655.), 18, PAPER, 1096.,
+        );
     }
 }
 
@@ -765,14 +792,17 @@ fn draw_chart(v: Projection, d: &Island, ui: &Ui<'_>, art: &crate::render::Art, 
     if let Some(p) = goal {
         route::draw(v, start, p, big);
     }
+    let badges = if big { gates::layout(v, d) } else { Vec::new() };
+    if big {
+        gates::draw(&badges, ui);
+    }
     for (i, &m) in d.marks.iter().enumerate() {
         let p = v.screen(m);
         if v.area.contains(p) {
-            let inner = inset(v.area, if big { 18. } else { 10. });
             pins::draw(
                 d,
                 i,
-                p.clamp(inner.point(), inner.point() + inner.size()),
+                v.clamp_pin(p),
                 if big { 1. } else { 0.55 },
             );
         }
@@ -796,9 +826,7 @@ fn draw_chart(v: Projection, d: &Island, ui: &Ui<'_>, art: &crate::render::Art, 
             north + vec2(7., 8.),
             col(GOLD),
         );
-        let badges = gates::layout(v, d);
-        gates::draw(&badges, ui);
-        if !CHART.contains(ui.cursor) {
+        if !CHART.contains(ui.cursor) || pins::tooltip(d, v, ui) {
             return;
         }
         if let Some(isle) = gates::hover(v, d, &badges, ui.cursor) {
@@ -806,7 +834,7 @@ fn draw_chart(v: Projection, d: &Island, ui: &Ui<'_>, art: &crate::render::Art, 
             return;
         }
         let cursor = v.world(ui.cursor);
-        if pins::tooltip(d, v, ui) || !reveal && !d.explored.contains(cursor) {
+        if !reveal && !d.explored.contains(cursor) {
             return;
         }
         if !inside_world(cursor) {
@@ -1011,6 +1039,17 @@ mod tests {
             },
             true,
         );
+        assert_eq!(map.target(&d), Some(d.marks[0]));
+        assert!(map.draft.is_none());
+        map.update(
+            &mut d,
+            &Controls {
+                pointer: map.view.screen(p) + vec2(3., -11.),
+                ..right
+            },
+            true,
+        );
+        assert!(map.draft.is_some());
         map.update(
             &mut d,
             &Controls {
@@ -1020,6 +1059,7 @@ mod tests {
             true,
         );
         assert!(d.marks.is_empty());
+        assert!(map.pin_route.is_none());
         map.update(
             &mut d,
             &Controls {

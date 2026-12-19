@@ -160,6 +160,9 @@ pub fn drink(d: &mut Island, p: Vec2) -> Option<String> {
     }
     let msg = if p.distance(d.player) > REACH {
         ["靠近水边再喝水", "Move closer to drink"]
+    } else if let Some(s)=d.bag.get_mut(56+d.selected).filter(|s|s.id==crate::items::CANTEEN && s.n>0) {
+        s.reforges=0;
+        ["水壶已装满 · 5/5","Canteen filled · 5/5"]
     } else {
         d.stats.thirst = 100.;
         [

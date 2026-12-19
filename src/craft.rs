@@ -82,16 +82,19 @@ impl World {
         {
             return false;
         }
+        // 填海只写入地形层；地板、机器和建筑仍保留在上层。
+        if fill(id) {
+            return true;
+        }
         let h = half(id);
         let bare = floor(id)
-            || fill(id)
             || crate::farm::tree(id)
             || crate::settlement::crop(id)
             || water(id);
         !crate::industry::overlap(self, p, h)
             && !occupied(self, p, h)
             // 地板能覆盖资源；其余设施不能压住树苗，避免长大后挡住交互面。
-            && (floor(id) || fill(id) || self.nodes.iter().all(|n| {
+            && (floor(id) || self.nodes.iter().all(|n| {
                 !matches!(n.kind, 0 | 1 | 9) || (n.p - p).abs().max_element() >= h + 20.
             }))
             && (!bare
@@ -109,7 +112,7 @@ impl World {
             return false;
         }
         if fill(id) {
-            return p == crate::settlement::snap(id, p) && self.coastal(p) && !self.deck(p);
+            return p == crate::settlement::snap(id, p) && self.coastal(p);
         }
         let d = self.distance(p);
         if crate::settlement::floor(id) {

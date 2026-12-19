@@ -110,18 +110,18 @@ impl Game {
                 .units
                 .get(i)
                 .is_some_and(|s| s.p == p),
-            Some(m @ (Mode::Bench | Mode::Furnace)) => self
+            Some(Mode::Bench) => self
                 .data
                 .world
                 .built
                 .iter()
-                .any(|s| s.p == p && s.id == if m == Mode::Bench { 0 } else { 7 }),
-            Some(m @ (Mode::Oven(i) | Mode::Sleep(i) | Mode::Chest(i) | Mode::Waystone(i))) => {
+                .any(|s| s.p == p && s.id == 0),
+            Some(m @ (Mode::Furnace(i) | Mode::Oven(i) | Mode::Sleep(i) | Mode::Chest(i) | Mode::Waystone(i))) => {
                 self.data.world.built.get(i).is_some_and(|s| {
                     s.p == p
                         && matches!(
                             (m, s.id),
-                            (Mode::Oven(_), 292)
+                            (Mode::Furnace(_), 7) | (Mode::Oven(_), 292)
                                 | (Mode::Sleep(_), 1)
                                 | (Mode::Chest(_), 8)
                                 | (Mode::Waystone(_), 279)
@@ -162,6 +162,7 @@ impl Game {
             {
                 Some(i)
             }
+            Some(2 | 285) => Some(367), // 原料只借用小格预览，施工时限于回填坑洞。
             Some(placement::RAFT) => Some(placement::RAFT),
             Some(8) => Some(12),
             Some(i @ 325..=330) => Some(i),
@@ -377,7 +378,7 @@ impl Game {
             0 => Mode::Bench,
             1 => Mode::Sleep(i),
             292 => Mode::Oven(i),
-            7 => Mode::Furnace,
+            7 => Mode::Furnace(i),
             279 => Mode::Waystone(i),
             _ => Mode::Chest(i),
         });
@@ -481,18 +482,25 @@ impl Game {
         }
         self.work = None;
         let extra = tier as u32 + self.data.gear[5].n;
-        let rewards = match n.kind {
+        let rewards = if crate::industry::has_tree(&self.data.world, n.p) {
+            vec![(crate::industry::catalog::RUBBER, 2), (0, 4 + extra), (5, 1),
+                (crate::industry::catalog::RUBBER_TREE, rand::gen_range(1, 4usize) as u32)]
+        } else { match n.kind {
             0 | 1 => trees::rewards(extra, self.data.world.fruit_tree(n.p)),
             3 => vec![(1, 4 + extra)],
             5 => vec![(
                 2,
                 4 + extra + u32::from(climate::tide(self.data.time) < 0.3) * 2,
             )],
+            10 => vec![(10, rand::gen_range(5, 11))],
             id => vec![(id, 2 + extra)],
-        };
+        }};
         if self.grant(n.p, &rewards) {
             self.chip = Some(chip);
             if n.kind < 2 {
+                if crate::industry::has_tree(&self.data.world, n.p) {
+                    crate::industry::cut_tree(&mut self.data.world, n.p);
+                }
                 self.data.world.nodes.remove(index);
                 self.data.world.shakes.retain(|s| s.p != n.p);
                 self.data.world.orchard.retain(|s| s.p != n.p);
@@ -537,6 +545,12 @@ impl Game {
     fn death_drop_and_respawn(&mut self) {
         let p = self.data.player;
         let d = &mut self.data;
+        if d.marks.len() < crate::maps::MAX_PINS {
+            d.pin_labels.resize(d.marks.len(), Default::default());
+            d.marks.push(p);
+            d.pin_labels.push(crate::maps::Label::death());
+        }
+
         let cause = if d.stats.hunger <= 0. { ["饿死", "Starved"] } else if d.stats.thirst <= 0. { ["渴死", "Died of thirst"] } else { ["阵亡", "Defeated"] };
         let before = d.loot.len();
         // 武器实际存放在背包（含快捷栏），与穿戴栏共同抽取一次，不二次抽取武器。
@@ -613,6 +627,7 @@ impl Game {
             crate::loot::expire(&mut self.data);
             crate::kitchen::tick(&mut self.data, dt);
             crate::industry::tick(&mut self.data, dt);
+            crate::inventory::smelt::tick(&mut self.data);
             self.data.residual = now - f64::from(self.data.time);
 
             self.data.world.grow(dt);
@@ -806,11 +821,7 @@ impl Game {
         }
         if c.eat {
             let slot = 56 + self.data.selected;
-            if let Some(msg) = food::eat(&mut self.data, slot) {
-                self.say(msg, Cue::Pickup)
-            } else {
-                self.warn("请选中可以食用的食物", "Select edible food");
-            }
+            self.eat_slot(slot);
         }
         // F 只拾取；持续按住既不重设目标也不会触发背包。
         self.sweep_delay -= dt;
@@ -854,8 +865,11 @@ impl Game {
                 .then(|| self.target(p))
                 .flatten()
                 .filter(|&i| self.data.world.nodes[i].p.distance(self.data.player) <= REACH);
+            // 斧子指向任何可交互的世界资源时始终进入砍伐/采集流程；
+            // 不能把树木或矿点当作普通攻击目标。begin 会给出所需工具提示。
             if let Some(i) = target
-                && can_hit(self.hand(), self.data.world.nodes[i].kind)
+                && (can_hit(self.hand(), self.data.world.nodes[i].kind)
+                    || self.hand().is_some_and(crate::gear::axe))
             {
                 return self.begin(i);
             }

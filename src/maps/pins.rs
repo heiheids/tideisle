@@ -5,7 +5,7 @@ use crate::feed::Pin;
 use serde::{Deserialize, Serialize};
 
 const CHARS: usize = 24;
-const SHAPES: [Shape; 4] = [Shape::Flag, Shape::Home, Shape::Ore, Shape::Heart];
+const SHAPES: [Shape; 5] = [Shape::Flag, Shape::Home, Shape::Ore, Shape::Heart, Shape::Skull];
 pub(super) const REVEAL: Rect = rect(900., 260., 280., 36.);
 const SAVE: Rect = rect(711., 405., 135., 40.);
 const CANCEL: Rect = rect(565., 405., 133., 40.);
@@ -19,13 +19,20 @@ pub(super) enum Shape {
     Home,
     Ore,
     Heart,
+    Skull,
 }
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Label {
     shape: Shape,
     name: String,
 }
+pub(crate) fn is_button(p: Vec2) -> bool {
+    SHAPES.into_iter().any(|s| s.button().contains(p))
+}
 impl Label {
+    pub(crate) fn death() -> Self {
+        Self { shape: Shape::Skull, name: "死亡地点".into() }
+    }
     pub(crate) fn valid(&self) -> bool {
         self.name.chars().count() <= CHARS && !self.name.chars().any(char::is_control)
     }
@@ -55,10 +62,11 @@ impl Shape {
             Self::Home => ui.tr("小房屋", "House"),
             Self::Ore => ui.tr("矿石", "Ore"),
             Self::Heart => ui.tr("心形", "Heart"),
+            Self::Skull => ui.tr("死亡", "Death"),
         }
     }
     pub(super) fn button(self) -> Rect {
-        rect(880. + self as usize as f32 * 46., 53., 42., 40.)
+        rect(872. + self as usize as f32 * 41., 53., 37., 40.)
     }
     // 锚点始终位于图标底部；大小地图及按钮复用同一套像素图。
     fn draw(self, p: Vec2, k: f32) {
@@ -81,6 +89,12 @@ impl Shape {
                     0x000, 0x0c6, 0x1ef, 0x1ff, 0x1ff, 0x0fe, 0x07c, 0x038, 0x010,
                 ],
                 0xff6095,
+            ),
+            Self::Skull => (
+                [
+                    0x0f8, 0x1fc, 0x1fe, 0x1fe, 0x1fe, 0x0ee, 0x0aa, 0x0ee, 0x000,
+                ],
+                0xe6e6e6,
             ),
         };
         let s = 2. * k;
@@ -214,13 +228,15 @@ impl Maps {
         true
     }
     pub(super) fn pin_click(&mut self, d: &Island, c: &Controls) -> bool {
-        if d.spirit
-            || !CHART.contains(c.pointer)
-            || !(c.pressed || c.right && self.active_shape(d).is_some())
-        {
+        if d.spirit || !CHART.contains(c.pointer) || !(c.pressed || c.right) {
             return false;
         }
         let draft = if let Some(i) = closest(&d.marks, self.view, c.pointer) {
+            // 图形选择只影响空白处；已有标记始终点按导航、长按编辑。
+            if !c.right {
+                self.guide_pin(d, d.marks[i]);
+                return true;
+            }
             Draft {
                 p: d.marks[i],
                 label: label(d, i).clone(),
@@ -302,6 +318,7 @@ impl Maps {
             return;
         };
         cmd.clone().apply(d);
+        self.refresh_pin(d);
         self.pending = Some(cmd);
         self.draft = None;
     }
@@ -318,6 +335,17 @@ impl Maps {
             }
             draft.draw(ui);
         }
+    }
+}
+pub(super) fn title<'a>(d: &'a Island, goal: Vec2, ui: &Ui) -> &'a str {
+    let Some(i) = d.marks.iter().position(|&p| p == goal) else {
+        return ui.tr("标记", "Pin");
+    };
+    let pin = label(d, i);
+    if pin.name.is_empty() {
+        pin.shape.title(ui)
+    } else {
+        &pin.name
     }
 }
 pub(super) fn draw(d: &Island, i: usize, p: Vec2, k: f32) {
@@ -343,10 +371,10 @@ pub(super) fn tooltip(d: &Island, v: Projection, ui: &Ui) -> bool {
     );
     ui.text(
         ui.gesture(
-            "左键修改名称或删除",
-            "Left-click to rename or delete",
-            "点按改名或删除",
-            "Tap to rename or delete",
+            "左键导航 · 右键改名或删除",
+            "Left: guide · Right: rename/delete",
+            "点按导航 · 长按改名或删除",
+            "Tap: guide · Hold: rename/delete",
         ),
         point + vec2(0., 13.),
         15,
@@ -362,6 +390,8 @@ fn creative_chart_and_named_pins_survive_round_trip() {
         rules: crate::rules::Mode::Creative,
         ..Default::default()
     };
+    d.marks.clear();
+    d.player = vec2(2300., -2600.);
     let mut m = Maps::default();
     let before = d.explored.clone();
     let left = |pointer| Controls {
@@ -369,9 +399,21 @@ fn creative_chart_and_named_pins_survive_round_trip() {
         pointer,
         ..Default::default()
     };
+    m.update(&mut d, &left(LOCATE.center()), true);
+    assert!(m.destination(&d, &Controls { right: true, pointer: LOCATE.center(), ..Default::default() }).is_none());
+    assert_eq!(m.target(&d), None);
+    m.open(&d);
+    assert_eq!(m.view.center, d.player);
+    assert!(!m.show_all);
+    assert_eq!(m.view.scale, 0.34);
     m.update(&mut d, &left(REVEAL.center()), true);
     assert!(m.show_all);
     assert_eq!(m.view.scale, FIT);
+    m.open(&d);
+    assert_eq!(m.view.center, d.player);
+    assert!(!m.show_all);
+    m.update(&mut d, &left(REVEAL.center()), true);
+    assert!(m.show_all);
     for (i, s) in SHAPES.iter().enumerate() {
         let pointer = CHART.center() + vec2(45. * (i + 1) as f32, 0.);
         let right = Controls {
@@ -379,26 +421,48 @@ fn creative_chart_and_named_pins_survive_round_trip() {
             right: true,
             ..Default::default()
         };
-        assert!(m.destination(&d, &right).is_some());
+        assert!(m.destination(&d, &right).is_some(), "{i:?}");
         m.update(&mut d, &left(s.button().center()), true);
-        assert!(m.destination(&d, &right).is_none());
+        assert!(m.destination(&d, &right).is_none(), "{i:?}");
         m.update(&mut d, &right, true);
         let draft = m.draft.as_mut().unwrap();
         draft.label.rename("  旧港  ");
         m.update(&mut d, &left(SAVE.center()), true);
         assert_eq!(label(&d, i).shape, *s);
         assert_eq!(label(&d, i).name, "旧港");
-        m.update(&mut d, &left(s.button().center()), true);
-        assert!(m.destination(&d, &right).is_some());
-        m.update(&mut d, &left(pointer), true);
-        assert!(m.destination(&d, &right).is_none());
+        m.update(&mut d, &right, true);
         m.draft.as_mut().unwrap().label.rename("新港 Bay");
         m.update(&mut d, &left(SAVE.center()), true);
         assert_eq!(label(&d, i).name, "新港 Bay");
+        m.open(&d);
+        assert_eq!(m.view.center, d.player);
     }
     let loaded: Island = serde_json::from_slice(&serde_json::to_vec(&d).unwrap()).unwrap();
     assert_eq!(loaded.pin_labels, d.pin_labels);
-    m.update(&mut d, &left(REVEAL.center()), true);
     assert!(!m.show_all);
     assert_eq!(before, d.explored);
+}
+
+#[test]
+fn death_pin_marks_and_removes_correctly_after_reload() {
+    use crate::feed::Pin;
+    let mut d = Island::default();
+    d.marks.clear();
+    d.marks.push(d.player);
+    d.pin_labels.push(Label::death());
+    let mut map = Maps::default();
+    map.open(&d);
+    assert_eq!(map.view.screen(d.player), CHART.center());
+    let saved: Island = serde_json::from_slice(&serde_json::to_vec(&d).unwrap()).unwrap();
+    assert_eq!(label(&saved,0).shape, Shape::Skull);
+    assert_eq!(label(&saved,0).name, "死亡地点");
+    let near = map.view.screen(d.player) + vec2(3., -5.);
+    assert!(CHART.contains(near));
+    map.update(&mut d, &Controls { pointer: near, right: true, ..Default::default() }, true);
+    assert!(map.draft.is_some());
+    map.update(&mut d, &Controls { pointer: REMOVE.center(), pressed: true, ..Default::default()}, true);
+    assert!(d.marks.is_empty());
+    assert!(d.pin_labels.is_empty());
+    Pin::Remove(d.player).apply(&mut d);
+    assert!(d.marks.is_empty());
 }

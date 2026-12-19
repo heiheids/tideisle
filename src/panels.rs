@@ -37,7 +37,7 @@ pub struct Panels {
     pub selected: Option<u64>,
     pub error: bool,
     notice: Option<Notice>,
-    pending: Option<Event>,
+    pub(crate) pending: Option<Event>,
     // 避免单元测试或无窗口逻辑初始化时访问图形设备。
     portraits: OnceCell<Texture2D>,
 }
@@ -48,6 +48,7 @@ const PAPER: u32 = 0xfff3d3;
 const MINT: u32 = 0x96e7cb;
 const GOLD: u32 = 0xffcd69;
 const ROWS: usize = 5;
+const SETTINGS: usize = 12;
 const fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect { x, y, w, h }
 }
@@ -69,7 +70,7 @@ fn center(r: Rect) -> Vec2 {
     vec2(r.x + r.w * 0.5, r.y + r.h * 0.5)
 }
 fn slot(i: usize) -> Rect {
-    rect(172., 150. + i as f32 * 87., 936., 78.)
+    rect(172., 137. + i as f32 * 77., 936., 71.)
 }
 fn settings_click(d: &mut Island, c: &Controls, mobile: bool) -> Event {
     let hit = |r: Rect| c.pressed && r.contains(c.pointer);
@@ -82,7 +83,7 @@ fn settings_click(d: &mut Island, c: &Controls, mobile: bool) -> Event {
     if hit(HELP) {
         return Event::Help;
     }
-    for i in 0..11 {
+    for i in 0..SETTINGS {
         if mobile && matches!(i, 1 | 2) {
             continue;
         }
@@ -96,12 +97,12 @@ fn settings_click(d: &mut Island, c: &Controls, mobile: bool) -> Event {
     Event::None
 }
 fn setting(i: usize) -> Rect {
-    rect(172., 132. + i as f32 * 41., 936., 39.)
+    rect(172., 128. + i as f32 * 39., 936., 37.)
 }
 fn choices(i: usize) -> usize {
     if i == 7 {
         5
-    } else if matches!(i, 2 | 9 | 10) {
+    } else if matches!(i, 2 | 10 | 11) {
         3
     } else {
         2
@@ -109,7 +110,7 @@ fn choices(i: usize) -> usize {
 }
 fn option(i: usize, j: usize) -> Rect {
     let w = 516. / choices(i) as f32;
-    rect(584. + j as f32 * w, setting(i).y + 2., w - 8., 35.)
+    rect(584. + j as f32 * w, setting(i).y + 2., w - 8., 33.)
 }
 fn active(d: &Island, i: usize) -> usize {
     let s = &d.settings;
@@ -122,8 +123,9 @@ fn active(d: &Island, i: usize) -> usize {
         5 => s.show_map as usize,
         7 => s.music as usize,
         8 => s.snap as usize,
-        9 => s.ui_scale as usize,
-        10 => s.view_range as usize,
+        9 => s.show_grid as usize,
+        10 => s.ui_scale as usize,
+        11 => s.view_range as usize,
         _ => s.autosave as usize,
     }
 }
@@ -139,8 +141,9 @@ fn choose(d: &mut Island, i: usize, j: usize) {
         5 => s.show_map = on,
         7 => s.music = j as u8,
         8 => s.snap = on,
-        9 => s.ui_scale = j as u8,
-        10 => s.view_range = j as u8,
+        9 => s.show_grid = on,
+        10 => s.ui_scale = j as u8,
+        11 => s.view_range = j as u8,
         _ => s.autosave = on,
     }
 }
@@ -347,8 +350,8 @@ impl Panels {
             );
             ui.text(
                 ui.tr(
-                    "选择「创建新存档」，创建你的第一位岛民。",
-                    "Choose New island to create your first islander.",
+                    "选择「创建新存档」，带上所选角色登岛。",
+                    "Choose New island to start with your selected character.",
                 ),
                 vec2(640., 445.),
                 20,
@@ -504,6 +507,7 @@ fn settings(d: &Island, ui: &Ui<'_>) {
         ui.tr("自动存档", "Auto-save"),
         ui.tr("背景音乐", "Music"),
         ui.tr("对齐网格", "Snap to grid"),
+        ui.tr("显示网格", "Show grid"),
         ui.tr("界面缩放", "UI scale"),
         ui.tr("游戏视野", "World view"),
     ];
@@ -537,12 +541,12 @@ fn settings(d: &Island, ui: &Ui<'_>) {
                 continue;
             }
             7 => &["0%", "25%", "50%", "75%", "100%"],
-            10 => &[
+            11 => &[
                 ui.tr("原视野", "Original"),
                 ui.tr("宽广 1.25×", "Wide 1.25×"),
                 ui.tr("辽阔 1.5×", "Far 1.5×"),
             ],
-            9 => &[
+            10 => &[
                 ui.tr("小", "Small"),
                 ui.tr("中", "Medium"),
                 ui.tr("大", "Large"),
@@ -757,7 +761,7 @@ mod tests {
     fn settings_round_trip() {
         let mut p = Panels::default();
         let mut d = Island::default();
-        for i in 0..11 {
+        for i in 0..SETTINGS {
             for j in 0..choices(i) {
                 if i == 2 {
                     let old = d.settings.size;

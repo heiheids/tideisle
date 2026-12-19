@@ -62,20 +62,20 @@ fn touch_tip(tab: usize, row: usize, creative: bool) -> Option<(&'static str, &'
             "Hold a fire to grill. Learn oven dishes from chefs. Each log burns 5 min. Six slots, 20 portions.",
         ),
         (3, 0) if creative => (
-            "无需木筏，涨潮也可步行出海。未选图形时长按海图传送；选好图形后长按标记，点按编辑。",
-            "Walk at sea at any tide. Hold the chart to teleport, or select an icon and hold to pin. Tap a pin to edit.",
+            "无需木筏即可出海。长按空白处传送，选图形后长按放置。点按标记导航，长按改名或删除。",
+            "Walk at sea. Hold to teleport, or pick an icon and hold to pin. Tap a pin to navigate; hold to edit.",
         ),
         (3, 0) => (
-            "单指拖动海图，双指缩放。选好顶部图形后长按目标位置放置标记，点按标记改名或删除。",
-            "Drag the chart to pan, pinch to zoom. Pick an icon and hold a spot to pin it. Tap a pin to rename or delete.",
+            "单指拖动海图，双指缩放。选图形后长按空白处放置。点按标记导航，长按改名或删除。",
+            "Drag to pan, pinch to zoom. Pick an icon and hold to pin. Tap a pin to navigate; hold to rename or delete.",
         ),
         (3, 2) => (
             "持竿点按水面抛投。咬钩后按住「收线」，鱼冲刺时松开。鱼群随水域、季节和时段改变。",
             "Tap water to cast. After a bite, hold Reel and release on surges. Fish vary by water, season and daylight.",
         ),
         (4, 0) => (
-            "持铲长按挖小坑，得一小堆泥土。开启「更多 → 强化」再长按挖大坑，得一份泥土，相当于四小堆。",
-            "Hold with a shovel for a soil pile. Enable More → Boost and hold to dig a full tile for one soil, worth four piles.",
+            "持铲长按挖一小格，得泥土或沙子 1 份。开启「更多 → 强化」挖大格得 4 份。选泥土或沙子，开启「放置」逐小格回填。",
+            "Hold a shovel for 1 soil or sand. More → Boost digs 4. Select soil or sand and use Place to refill one cell at a time.",
         ),
         (4, 1) => (
             "工作台用泥土或石块做填海块。沙子加泥土得两份沙土，加石块得两块沙砾。开启「放置」点按铺设。",
@@ -159,8 +159,8 @@ const TIPS: [[Tip; 4]; 6] = [
             26,
             "探索群岛",
             "Explore",
-            "选图形后右键标记，左键改名。创造模式再点图形取消选择，右键传送。可一键显示全图。",
-            "Pick an icon, right-click to pin and left-click to rename. In Creative, deselect to teleport or reveal the map.",
+            "选图形后右键空白处放置。左键标记显示方向箭头，靠近或满20分钟后消失。右键标记改名或删除。",
+            "Pick an icon, right-click to pin. Left-click a pin to navigate until near or 20 min; right-click to edit.",
         ),
         (
             59,
@@ -186,11 +186,11 @@ const TIPS: [[Tip; 4]; 6] = [
     ],
     [
         (
-            367,
+            285,
             "挖小坑与大坑",
             "Small and large pits",
-            "持铲右键挖一小格，得一小堆泥土。Shift＋右键挖一大格，得一份泥土。四小堆也能合成一份。",
-            "Shovel RMB: dig a small pit for a soil pile. Shift+RMB: dig a full tile for one soil, equal to four piles.",
+            "持铲右键挖一小格，得泥土或沙子 1 份；Shift＋右键挖大格得 4 份。选泥土或沙子，Alt＋右键逐小格回填。",
+            "Shovel RMB: 1 soil or sand. Shift+RMB: 4. Select soil or sand and Alt+RMB to refill one cell at a time.",
         ),
         (
             63,
@@ -249,22 +249,22 @@ const TIPS: [[Tip; 4]; 6] = [
             53,
             "房主开放本岛",
             "Host a room",
-            "菜单 → 联机设置，设定 6–32 位密码并开放本岛。把局域网 IPv4 和密码告诉可信队友。",
-            "Open Menu > LAN and host an island. Set a password. Share it and your LAN IPv4 with trusted friends.",
+            "菜单 → 开放局域网游戏，设置人数和 6–32 位密码，即可开放当前世界。点击右上角联机查看地址。",
+            "Menu > Open to LAN. Set the player limit and password. Use LAN at the top right to see your address.",
         ),
         (
             26,
             "访客申请加入",
             "Join",
-            "同版本、同局域网。进入自己的岛后打开菜单中的联机设置，输入房主 IPv4 和密码并申请。房主点顶部提示批准。",
-            "Use the same build and LAN. Open your island, open Menu > LAN, enter the host IPv4 and password and wait for approval.",
+            "同版本、同局域网。主菜单或游戏内打开联机页，填入房主 IPv4 和密码，选择角色申请加入。房主点顶部提示批准。",
+            "Use the same build and LAN. Open LAN from the title or in-game menu. Enter the host IPv4 and password and choose a character.",
         ),
         (
             60,
             "共享进度",
             "Shared progress",
-            "最多 8 人。世界由房主保存，访客背包留在房主岛上。再次加入时请沿用原昵称。",
-            "Up to eight players. Guest inventories stay with the host island. Use the same nickname when returning.",
+            "最多 8 人。世界由房主保存，访客背包留在房主岛上。再次加入时请选用原角色。",
+            "Up to eight players. Guest inventories stay with the host island. Use the same character when returning.",
         ),
         (
             61,
@@ -485,8 +485,8 @@ impl Book {
                     (true, 3, 0) => (
                         "创造 · 踏海",
                         "Creative · Sea walk",
-                        "无需木筏，直接步行出海。涨潮不会把你送回岸边。打开海图，右键可传送。",
-                        "Walk on water without a raft, even at high tide. Right-click the chart to teleport.",
+                        "无需木筏即可出海。右键空白处传送，选图形后右键放置。左键标记导航，右键改名或删除。",
+                        "Walk at sea. Right-click to teleport or pick an icon to pin. On a pin: left to navigate, right to edit.",
                     ),
                     _ => (zh, en, z, e),
                 };

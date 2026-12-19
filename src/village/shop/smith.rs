@@ -4,7 +4,8 @@ use crate::{gear, items::Stack};
 
 pub(super) const OPEN: Rect = Rect::new(891., 634., 210., 39.);
 const BACK: Rect = Rect::new(190., 591., 184., 50.);
-const APPLY: Rect = Rect::new(715., 507., 335., 48.);
+const APPLY: Rect = Rect::new(666., 507., 210., 48.);
+const SALVAGE: Rect = Rect::new(887., 507., 210., 48.);
 const EMPTY: usize = 65;
 
 fn cell(i: usize) -> Rect {
@@ -15,8 +16,8 @@ fn cell(i: usize) -> Rect {
         44.,
     )
 }
-fn weapon(s: Stack) -> bool {
-    s.n == 1 && gear::weapon(s.id) && gear::valid(s)
+fn eligible(s: Stack) -> bool {
+    s.n == 1 && gear::equipment(s.id) && gear::valid(s)
 }
 
 pub(super) fn update(d: &mut Island, c: &Controls, status: &mut usize) -> bool {
@@ -28,14 +29,26 @@ pub(super) fn update(d: &mut Island, c: &Controls, status: &mut usize) -> bool {
         let hand = 56 + d.selected;
         let selected = std::iter::once(hand)
             .chain(0..64)
-            .find(|&i| weapon(d.bag[i]));
+            .find(|&i| eligible(d.bag[i]));
         *status = selected.map_or(EMPTY, |i| i + 1) << 8;
     } else if c.pressed {
         if BACK.contains(c.pointer) {
             *status = 0;
-        } else if let Some(i) = (0..64).find(|&i| cell(i).contains(c.pointer) && weapon(d.bag[i])) {
+        } else if let Some(i) = (0..64).find(|&i| cell(i).contains(c.pointer) && eligible(d.bag[i]))
+        {
             *status = (i + 1) << 8;
-        } else if page <= 64 && APPLY.contains(c.pointer) {
+        } else if page <= 64 && SALVAGE.contains(c.pointer) {
+            if !eligible(d.bag[page - 1]) {
+                return true;
+            }
+            if *status & 255 != 3 {
+                *status = (page << 8) | 3;
+            } else if let Some(n) = gear::salvage(&mut d.bag, page - 1) {
+                *status = (EMPTY << 8) | (10 + n as usize);
+            } else {
+                *status = (page << 8) | 4;
+            }
+        } else if page <= 64 && APPLY.contains(c.pointer) && gear::weapon(d.bag[page - 1].id) {
             *status = (page << 8)
                 | if gear::reforge(&mut d.bag, page - 1, d.rules.creative()) {
                     1
@@ -49,7 +62,7 @@ pub(super) fn update(d: &mut Island, c: &Controls, status: &mut usize) -> bool {
 
 pub(super) fn draw(d: &Island, u: &Ui, page: usize, result: usize) {
     u.text(
-        u.tr("背包 · 选择武器", "Bag · select a weapon"),
+        u.tr("背包 · 选择武器或装备", "Bag · select gear"),
         vec2(395., 165.),
         21,
         MINT,
@@ -57,7 +70,7 @@ pub(super) fn draw(d: &Island, u: &Ui, page: usize, result: usize) {
     );
     for (i, &s) in d.bag.iter().take(64).enumerate() {
         let r = cell(i);
-        let active = weapon(s);
+        let active = eligible(s);
         let color = if i + 1 == page {
             GOLD
         } else if active && r.contains(u.cursor) {
@@ -78,9 +91,28 @@ pub(super) fn draw(d: &Island, u: &Ui, page: usize, result: usize) {
     u.button(BACK, u.tr("返回交易", "Back to trade"), false);
     u.boxy(Rect::new(651., 154., 458., 412.), 0x193f4c);
     let row = |text: &str, y, size, color| u.text(text, vec2(880., y), size, color, 413.);
-    let Some(&s) = d.bag.get(page - 1).filter(|&&s| weapon(s)) else {
+    if result >= 10 {
+        let n = result - 10;
         row(
-            u.tr("请携带武器再来重铸", "Bring a weapon to reforge"),
+            &format!(
+                "{} {n}",
+                u.tr("拆解完成 · 回收原料数量", "Salvaged · materials recovered:")
+            ),
+            343.,
+            21,
+            GOLD,
+        );
+        row(
+            u.tr("选择下一件装备", "Select another item"),
+            387.,
+            18,
+            MINT,
+        );
+        return;
+    }
+    let Some(&s) = d.bag.get(page - 1).filter(|&&s| eligible(s)) else {
+        row(
+            u.tr("请将要拆解的装备放进背包", "Place equipment in your bag"),
             353.,
             23,
             GOLD,
@@ -106,17 +138,26 @@ pub(super) fn draw(d: &Island, u: &Ui, page: usize, result: usize) {
         };
         row(&label, 280. + i as f32 * 26., 19, PAPER);
     }
-    row(
-        &format!(
-            "{}   {} / {}",
-            u.tr("重铸", "Reforged"),
-            s.reforges,
-            gear::REFORGE_LIMIT
-        ),
-        374.,
-        23,
-        GOLD,
-    );
+    if gear::weapon(s.id) {
+        row(
+            &format!(
+                "{} {}/{}",
+                u.tr("重铸", "Reforged"),
+                s.reforges,
+                gear::REFORGE_LIMIT
+            ),
+            374.,
+            21,
+            GOLD,
+        );
+    } else {
+        row(
+            u.tr("防具与饰品只能拆解", "Armor and charms: salvage only"),
+            385.,
+            19,
+            MINT,
+        );
+    }
     let mut ready = false;
     if let Some((id, n)) = gear::price(s) {
         let stock = items::count(&d.bag, id);
@@ -152,32 +193,53 @@ pub(super) fn draw(d: &Island, u: &Ui, page: usize, result: usize) {
             20,
             MINT,
         );
+    } else if result == 3 {
+        row(
+            u.tr(
+                "不可撤销 · 再点一次确认拆解",
+                "Irreversible · click again to confirm",
+            ),
+            467.,
+            18,
+            0xff9776,
+        );
+    } else if result == 4 {
+        row(
+            u.tr("空间不足，装备已保留", "Bag full · item kept"),
+            467.,
+            18,
+            GOLD,
+        );
     }
-    u.button(APPLY, label, ready);
+    if gear::weapon(s.id) {
+        u.button(APPLY, label, ready);
+    }
+    u.button(
+        SALVAGE,
+        if result == 3 {
+            u.tr("确认拆解", "Confirm salvage")
+        } else {
+            u.tr("拆解 0%–30%", "Salvage 0–30%")
+        },
+        result == 3,
+    );
     u.text(
         u.tr(
-            "重铸将替换品质和全部词条，已镶符文不返还。",
-            "Quality and all affixes reroll. Socketed runes are lost.",
+            "重铸替换词条，拆解销毁装备；均不返还符文。",
+            "Reforge replaces affixes; salvage destroys gear. Runes are lost.",
         ),
-        vec2(750., 603.),
-        19,
+        vec2(750., 596.),
+        18,
         GOLD,
         690.,
     );
     u.text(
-        if d.rules.creative() {
-            u.tr(
-                "创造模式免耗材。固有毒、冰属性保留。",
-                "No materials spent. Innate Venom and Chill remain.",
-            )
-        } else {
-            u.tr(
-                "每次多耗 1 份材料。固有毒、冰属性保留。",
-                "Each round costs one more. Innate Venom and Chill remain.",
-            )
-        },
-        vec2(750., 636.),
-        18,
+        u.tr(
+            "随机回收 0%–30% 原料，可能为零；小配方按概率返还一份。",
+            "Recover 0–30%, possibly nothing. Small recipes may yield one unit.",
+        ),
+        vec2(750., 632.),
+        17,
         PAPER,
         690.,
     );
@@ -215,4 +277,30 @@ fn slot_choice_and_hidden_trade_are_isolated() {
         (d.bag[1].reforges, d.bag[2].reforges, d.bag[3].n),
         (0, 1, 1)
     );
+}
+
+#[test]
+fn salvage_requires_confirmation_for_armor_and_charms() {
+    for id in [40, 27, 238, 365] {
+        let mut d = Island::default();
+        d.bag[0] = Stack {
+            id,
+            n: 1,
+            ..Default::default()
+        };
+        let mut status = 0;
+        let click = |r: Rect| Controls {
+            pressed: true,
+            pointer: r.center(),
+            ..Default::default()
+        };
+        for r in [OPEN, cell(0), SALVAGE] {
+            assert!(update(&mut d, &click(r), &mut status));
+        }
+        assert_eq!(d.bag[0].id, id);
+        assert_eq!(status & 255, 3);
+        update(&mut d, &click(SALVAGE), &mut status);
+        assert!(status & 255 >= 10);
+        assert_eq!(items::count(&d.bag, id), 0);
+    }
 }

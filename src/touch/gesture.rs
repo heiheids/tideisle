@@ -91,6 +91,8 @@ impl Gesture {
         place: bool,
         sample: bool,
     ) -> Self {
+        // 海图的按钮必须由单指点按触发，不进入长按编辑或平移。
+        let is_button = |p: Vec2| crate::maps::CLOSE.contains(p) || crate::maps::HOME.contains(p) || crate::maps::LOCATE.contains(p);
         // 对背包仅格子启用拖动，目录滑动不能顺带合成物品；箱子右栏同样是格子。
         let area =
             match screen {
@@ -98,16 +100,20 @@ impl Gesture {
                 Screen::Bag(mode)
                     if (matches!(
                         mode,
-                        Mode::Bag | Mode::Chest(_) | Mode::Bench | Mode::Furnace
+                        Mode::Bag | Mode::Chest(_) | Mode::Bench | Mode::Furnace(_)
                     ) && (Rect::new(204., 141., 464., 464.).contains(p)
-                        || Rect::new(46., 141., 66., 462.).contains(p)))
+                        || Rect::new(46., 141., 66., 462.).contains(p)
+                        || crate::inventory::TRASH.contains(p)))
                         || (matches!(mode, Mode::Chest(_))
                             && Rect::new(713., 117., 510., 510.).contains(p)) =>
                 {
                     Area::Cells
                 }
                 Screen::Map if CHART.contains(p) => Area::Chart,
-                Screen::Map | Screen::Bag(_) | Screen::Menu => Area::Pages,
+                Screen::Bag(_) => Area::Pages,
+                Screen::Menu => Area::Pages,
+                Screen::Map if is_button(p) || crate::maps::pins::is_button(p) || crate::maps::hunts::is_button(p) || crate::maps::gates::is_button(p) => Area::Pages,
+                Screen::Map => Area::Sample,
                 Screen::Play { .. } if (0..8).any(|i| crate::hud::cell(i).contains(p)) => {
                     if sample { Area::Sample } else { Area::Hud }
                 }

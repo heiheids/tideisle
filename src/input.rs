@@ -178,6 +178,8 @@ impl View {
         Controls {
             teleport: None,
             creative_item: None,
+            bench_recipe: None,
+            waystone_name: None,
             snap: false,
             viewport: self.size,
             axis: axis.normalize_or_zero(),
@@ -242,6 +244,11 @@ pub struct Controls {
     pub no_follow: bool,
     #[serde(default)]
     pub creative_item: Option<usize>,
+    /// 工作台原始配方序号，不使用可能因共享库存变化而移动的行号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bench_recipe: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waystone_name: Option<[char; crate::travel::NAME_LEN]>,
     pub wheel: f32,
     pub axis: Vec2,
     pub back: bool,

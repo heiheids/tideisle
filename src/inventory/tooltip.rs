@@ -514,11 +514,11 @@ mod tests {
             ..Default::default()
         };
         for (i, y) in [(2, 179.), (3, 552.)] {
-            let (item, label) = inv.hovered(&d, Mode::Furnace, vec2(966., y)).unwrap();
+            let (item, label) = inv.hovered(&d, Mode::Furnace(0), vec2(966., y)).unwrap();
             assert_eq!(item, d.bag[i]);
             assert!(!bounds(label, 238.).overlaps(&label));
         }
-        assert!(inv.hovered(&d, Mode::Furnace, row(1).center()).is_none());
+        assert!(inv.hovered(&d, Mode::Furnace(0), row(1).center()).is_none());
     }
 
     #[test]

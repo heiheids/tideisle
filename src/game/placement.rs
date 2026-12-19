@@ -6,6 +6,34 @@ pub(crate) const REACH: f32 = world::BLOCK * 3.;
 /// 木筏是随身载具，放置表示登筏，不写入建筑列表。
 pub(crate) const RAFT: usize = 26;
 
+// 原料直接恢复天然地表，不生成可额外回收的填海块。首次回填大坑时拆成剩余三格。
+fn raw_pit(w: &world::World, p: Vec2) -> Option<usize> {
+    if w.fill_at(p).is_some() {
+        return None;
+    }
+    let parent = settlement::snap(11, p);
+    w.digs.iter().position(|&q| q == p || q == parent)
+}
+
+fn restore_pit(w: &mut world::World, p: Vec2) -> bool {
+    let Some(i) = raw_pit(w, p) else {
+        return false;
+    };
+    let q = w.digs.swap_remove(i);
+    if q != p {
+        let h = settlement::CELL * 0.5;
+        for x in [-h, h] {
+            for y in [-h, h] {
+                let cell = q + vec2(x, y);
+                if cell != p {
+                    w.digs.push(cell);
+                }
+            }
+        }
+    }
+    true
+}
+
 fn launchable(d: &Island, p: Vec2) -> bool {
     crate::ruins::region(d.player).is_none()
         && crate::horizon::allows(d.player, p)
@@ -126,6 +154,8 @@ impl Game {
                 crate::lighting::fits(d, id, p)
             } else if id == 367 && d.water.pit(p).is_some() {
                 true
+            } else if id == 367 && matches!(self.hand(), Some(2 | 285)) {
+                raw_pit(&d.world, p).is_some()
             } else if matches!(id, 289..=291) {
                 wild::can_release(d, id, p)
             } else if crate::industry::placeable(id) {
@@ -181,6 +211,8 @@ impl Game {
                 }
             } else if id == 367 && self.data.water.backfill(p, self.data.time) {
                 true
+            } else if id == 367 && matches!(self.hand(), Some(2 | 285)) {
+                restore_pit(&mut self.data.world, p)
             } else if matches!(id, 289..=291) {
                 wild::release(&mut self.data, id, p)
             } else if crate::industry::placeable(id) {

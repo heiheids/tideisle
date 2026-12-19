@@ -82,7 +82,7 @@ impl Pad {
                     }
                 }
             }
-            Screen::Bag(Mode::Bag | Mode::Bench | Mode::Furnace | Mode::Chest(_)) => {
+            Screen::Bag(Mode::Bag | Mode::Bench | Mode::Furnace(_) | Mode::Chest(_)) => {
                 add(Sample, vec2(76., 664.), 26.)
             }
             _ => (),

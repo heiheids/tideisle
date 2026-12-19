@@ -18,6 +18,16 @@ impl Game {
             .map(|b| (b.elapsed / b.duration).clamp(0., 1.))
     }
 
+    pub(super) fn eat_slot(&mut self, slot: usize) {
+        let before = self.data.bag[slot];
+        if let Some(msg) = food::eat(&mut self.data, slot) {
+            let consumed = self.data.bag[slot] != before;
+            self.say(msg, if consumed { Cue::Eat } else { Cue::Fail });
+        } else {
+            self.warn("请选中可以食用的食物", "Select edible food");
+        }
+    }
+
     pub(super) fn hold_to_eat(&mut self, c: &Controls, dt: f32) -> bool {
         // 短按表示走过去；跨过长按阈值后，提前松手只取消进食。
         if !c.right_held
@@ -56,6 +66,10 @@ impl Game {
         {
             self.stop();
             self.right_used = true;
+            if self.data.time < self.data.stats.meal_until {
+                self.walk_to(c.pointer - self.origin());
+                return true;
+            }
             self.eating = Some(Bite {
                 slot,
                 id,
@@ -75,9 +89,7 @@ impl Game {
         bite.elapsed += dt;
         if bite.elapsed + 0.00001 >= bite.duration {
             self.eating = None;
-            if let Some(msg) = food::eat(&mut self.data, 56 + slot) {
-                self.say(msg, Cue::Pickup);
-            }
+            self.eat_slot(56 + slot);
             // right_used 保留到松手，避免吃完后连吃下一份或突然往光标移动。
         }
         true
@@ -117,6 +129,20 @@ mod tests {
         assert!(g.data.player.x > start.x + 10.);
         assert!(g.meal_progress().is_none());
         assert_eq!(g.data.bag[56].n, 2);
+    }
+
+    #[test]
+    fn last_serving_keeps_animation_and_blocks_other_slot() {
+        let mut g = Game::default();
+        g.data.stats.hunger = 0.;
+        g.data.bag[56..58].fill(Stack { id: 75, n: 1, ..Default::default() });
+        g.eat_slot(56);
+        assert!(matches!(g.cue, Some(Cue::Eat)));
+        assert_eq!(g.data.bag[56].n, 0);
+        assert_eq!(g.data.stats.last_meal, 75);
+        g.eat_slot(57);
+        assert!(!matches!(g.cue, Some(Cue::Eat)));
+        assert_eq!(g.data.bag[57].n, 1);
     }
 
     #[test]

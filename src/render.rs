@@ -333,6 +333,30 @@ impl Art {
         draw_line(p.x, p.y + radius - 1.0, p.x, p.y + radius + 4.0, 2.0, edge);
     }
 
+    fn grid_overlay(&self, o: Vec2, area: Rect) {
+        let small = Color::new(0.16, 0.42, 0.45, 0.28);
+        let big = Color::new(0.32, 0.72, 0.68, 0.42);
+        // 小格中心在 40n，大格中心在 20 + 80n，二者的左上边界都从 -20 开始。
+        let cell = crate::settlement::CELL;
+        let origin = o - Vec2::splat(cell * 0.5);
+        for (start, span, offset, vertical) in [
+            (area.x, area.w, origin.x, true),
+            (area.y, area.h, origin.y, false),
+        ] {
+            let first = ((start - offset) / cell).ceil() as i32;
+            let last = ((start + span - offset) / cell).floor() as i32;
+            for i in first..=last {
+                let p = offset + i as f32 * cell;
+                let (width, color) = if i % 2 == 0 { (1.5, big) } else { (0.8, small) };
+                if vertical {
+                    draw_line(p, area.y, p, area.y + area.h, width, color);
+                } else {
+                    draw_line(area.x, p, area.x + area.w, p, width, color);
+                }
+            }
+        }
+    }
+
     pub fn paint(
         &self,
         g: &Game,
@@ -392,6 +416,9 @@ impl Art {
         }
         let decks = wharfs::Decks::new(&w.built, area, o);
         decks.draw(&self.wharfs, o, area);
+        if d.settings.show_grid && !menu {
+            self.grid_overlay(o, area);
+        }
         for s in &w.built {
             if s.id == crate::settlement::VACANT {
                 continue;
@@ -636,7 +663,7 @@ impl Art {
                         );
                         continue;
                     }
-                    pose::Pose {
+                    let mut pose = pose::Pose {
                         character: d.character,
                         face: g.facing,
                         // 登船后角色站在船上，腿部保持静止；只有下船后才恢复步行动画。
@@ -647,8 +674,20 @@ impl Art {
                                 && !g.line.active()
                                 && !crate::trophy::raising(g)
                         }),
+                    };
+                    if let Some(f) = g.meal_progress() {
+                        let lift = (f * 4.).min(1.) * (0.93 + 0.07 * (f * 19.).sin());
+                        pose.paint(&self.walk, u.icons, pos, t, tint, (0., lift));
+                    } else if d.stats.meal_until - d.time > 2.5
+                        && g.work.is_none() && !g.line.active() && !crate::trophy::raising(g)
+                    {
+                        // 快捷键吃掉最后一份时，仍画出刚刚消耗的食物。
+                        pose.weapon = Some(d.stats.last_meal);
+                        let phase = (d.stats.meal_until - d.time - 2.5) * std::f32::consts::TAU;
+                        pose.paint(&self.walk, u.icons, pos, t, tint, (0., phase.sin().max(0.)));
+                    } else {
+                        pose.draw(&self.walk, u.icons, pos, t, tint, (d, d.seat));
                     }
-                    .draw(&self.walk, u.icons, pos, t, tint, (d, d.seat));
                 }
             }
         }

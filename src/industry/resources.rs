@@ -270,6 +270,14 @@ pub fn interact(d: &mut Island, p: Vec2, hand: Option<usize>) -> Option<&'static
     Some(tr("橡胶乳 ×2、橡胶树苗 ×1", "Latex ×2, rubber sapling ×1"))
 }
 
+pub fn has_tree(w: &World, p: Vec2) -> bool {
+    w.factory.resources.trees.iter().any(|t| t.p == p)
+}
+
+pub fn cut_tree(w: &mut World, p: Vec2) {
+    w.factory.resources.trees.retain(|t| t.p != p);
+}
+
 pub fn sample(w: &World, p: Vec2, time: f32) -> Option<usize> {
     let r = &w.factory.resources;
     if r.wells.iter().any(|s| s.p.distance(p) < 26.) {

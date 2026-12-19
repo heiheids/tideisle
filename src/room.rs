@@ -22,6 +22,7 @@ pub fn local(ip: Ipv4Addr) -> bool {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Hello {
+    pub profile: u64,
     pub proof: [u8; 32],
     pub version: u16,
     pub name: String,
@@ -61,6 +62,7 @@ impl Hello {
         let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(key.as_bytes()).unwrap();
         m.update(challenge);
         m.update(&self.version.to_le_bytes());
+        m.update(&self.profile.to_le_bytes());
         m.update(&(self.character as u64).to_le_bytes());
         m.update(self.name.as_bytes());
         m
@@ -150,11 +152,16 @@ impl Room {
         if d.name == name {
             return;
         }
-        let index = if let Some(i) = d.others.iter().position(|a| a.name == name) {
+        let index = if let Some(i) = d.others.iter().position(|a| {
+            a.name == name
+                && (a.profile == h.profile || a.profile == 0 && a.character == h.character)
+        }) {
+            d.others[i].profile = h.profile;
             i + 1
         } else {
             d.others.push(Hero {
                 name,
+                profile: h.profile,
                 character: h.character,
                 ..Default::default()
             });
@@ -404,6 +411,7 @@ impl Peer {
         }
         if let Some(m) = mode {
             a.update(&Controls::default(), dt);
+            self.inv.bench_at = a.station_at.filter(|_| m == Mode::Bench);
             if !a.station_matches() || a.mode.is_none() || self.inv.update(&mut a.data, m, &c) {
                 a.mode = None;
                 self.inv = Default::default();
@@ -430,6 +438,9 @@ mod tests {
         (r, g)
     }
     fn connect(r: &mut Room, g: &mut Game, name: &str) -> Wire {
+        connect_as(r, g, name, 0)
+    }
+    fn connect_as(r: &mut Room, g: &mut Game, name: &str, profile: u64) -> Wire {
         let mut c =
             Wire::new(TcpStream::connect(r.listener.local_addr().unwrap()).unwrap()).unwrap();
         r.begin(g);
@@ -440,6 +451,7 @@ mod tests {
         };
         let mut hello = Hello {
             proof: [0; 32],
+            profile,
             version: VERSION,
             name: name.into(),
             character: 2,
@@ -456,6 +468,35 @@ mod tests {
         assert!(r.request().is_some());
         r.decide(&mut g.data, true);
         c
+    }
+
+    #[test]
+    fn same_name_guests_rejoin_only_their_own_character() {
+        let (mut r, mut g) = host();
+        g.data.profile = 902;
+        let first = connect_as(&mut r, &mut g, "青禾", 902);
+        g.data.others[0].coins = 17;
+        let _other = connect_as(&mut r, &mut g, "青禾", 903);
+        turn(&mut r, &mut g);
+        assert_eq!(g.data.others.len(), 2);
+        assert_ne!(g.data.others[1].coins, 17);
+        drop(first);
+        for _ in 0..100 {
+            turn(&mut r, &mut g);
+            if r.guests() == 1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let _back = connect_as(&mut r, &mut g, "青禾", 902);
+        turn(&mut r, &mut g);
+        assert_eq!(r.guests(), 2);
+        assert_eq!(g.data.others.len(), 2);
+        assert_eq!(
+            (g.data.others[0].profile, g.data.others[0].coins),
+            (902, 17)
+        );
+        assert_eq!((g.data.profile, g.data.name.as_str()), (902, "Host"));
     }
     fn turn(r: &mut Room, g: &mut Game) {
         r.begin(g);
@@ -563,6 +604,7 @@ mod tests {
             room.begin(&mut g);
             let nonce = c.receive::<[u8; 32]>(512).unwrap().unwrap();
             let mut h = Hello {
+                profile: 0,
                 version: VERSION,
                 name: "Visitor".into(),
                 character: 0,

@@ -19,6 +19,8 @@ pub struct Stats {
     pub cold: f32,
     /// 清凉剩余秒数。独立于战斗寒冷，不挤占旧档的五种增益。
     pub refresh: f32,
+    pub meal_until: f32,
+    pub last_meal: usize,
     pub tide: f32,
     pub pulse: f32,
     /// 顺序与 Effect 一致；同类强化刷新时间，不叠倍率。
@@ -33,6 +35,8 @@ impl Default for Stats {
             venom: 0.,
             cold: 0.,
             refresh: 0.,
+            meal_until: 0.,
+            last_meal: 0,
             tide: 0.,
             pulse: 0.,
             buffs: [0.; 5],
@@ -77,6 +81,7 @@ impl Stats {
             .all(|v| (0.0..=100.).contains(v))
             && (0.0..=600.).contains(&self.venom)
             && (0.0..=5.).contains(&self.cold)
+            && self.meal_until.is_finite() && self.last_meal < items::LIMIT
             && (0.0..=150.).contains(&self.refresh)
             && (0.0..=crate::wild::pulse::CD).contains(&self.pulse)
             && (0.0..=crate::game::tide::CD).contains(&self.tide)
@@ -185,6 +190,7 @@ fn serving(id: usize, seed: u64) -> Option<Serving> {
         425 => [6, 7, 0],
         426 => [5, 45, 0], // 西瓜以直接补水为主，不作为烤箱配料。
         427 => [16, 4, 0],
+        items::CANTEEN => [0, 100, 0],
         76 => [8, 0, 0],
         268 => [7, 8, 0],
         269 => [12, 0, 3],
@@ -285,6 +291,9 @@ pub fn hint(id: usize, seed: u64, en: bool) -> String {
     let Some(s) = serving(id, seed) else {
         return String::new();
     };
+    if id == items::CANTEEN {
+        return if en { "5 drinks · Hold and right-click fresh water to refill" } else { "工作台 · 铜锭×1 · 可喝5次，手持右键点淡水装满" }.into();
+    }
     let mut text = describe(s.restore, s.bonus, s.special, en);
     // 原料提示从实际配方取菜名，不另维护中英文配料表。
     if matches!(id, 425 | 427) {
@@ -329,6 +338,21 @@ fn eat_with(d: &mut Island, slot: usize, roll: impl FnOnce() -> u32) -> Option<S
     let id = stack.id;
     let food = serving(id, d.id)?;
     let s = &mut d.stats;
+    if d.time < s.meal_until {
+        return Some(if d.en { "Wait before eating again" } else { "进食冷却中" }.into());
+    }
+    if id == items::CANTEEN {
+        if stack.drinks()==0 {return Some(if d.en{"Empty · RMB on fresh water to refill"}else{"空水壶 · 靠近淡水右键装满"}.into())}
+        if s.thirst >= 100. {
+            return Some(if d.en { "Water already full" } else { "水分已满，未消耗水壶" }.into());
+        }
+        let left = stack.drinks().checked_sub(1)?;
+        s.thirst = 100.;
+        s.last_meal = id;
+        s.meal_until = d.time + 3.;
+        stack.reforges += 1;
+        return Some(if d.en { format!("Water full · {left}/5 drinks left") } else { format!("水分已补满 · 水壶剩余 {left}/5 次") });
+    }
     let mut gain = [0; 3];
     for (i, stat) in [&mut s.hunger, &mut s.thirst, &mut s.hp]
         .into_iter()
@@ -358,6 +382,8 @@ fn eat_with(d: &mut Island, slot: usize, roll: impl FnOnce() -> u32) -> Option<S
     if let Some((e, secs)) = bonus {
         s.buffs[e as usize] = secs as f32;
     }
+    s.last_meal = id;
+    s.meal_until = d.time + 3.;
     stack.n -= 1;
     if stack.n == 0 {
         *stack = Stack::default();
@@ -686,6 +712,7 @@ mod tests {
                 n: 1,
                 ..Default::default()
             };
+            d.time += 3.;
             eat_with(&mut d, 0, || panic!("raw fruit rolled a rare effect")).unwrap();
             assert!(d.stats.hunger > 0. && d.stats.thirst > 0.);
         }
@@ -707,9 +734,11 @@ mod tests {
             n: 1,
             ..Default::default()
         };
+        d.time += 3.;
         eat(&mut d, 0).unwrap();
         assert_eq!(d.stats.refresh, 150.);
         assert_eq!(d.stats.thirst, 92.);
+        d.time += 160.;
         tick(&mut d, 160., false);
         assert_eq!(d.stats.refresh, 0.);
         assert_eq!(d.stats.thirst, 75.);
@@ -743,7 +772,13 @@ mod tests {
             n: 2,
             ..Default::default()
         };
+        d.time += 2.99;
         eat(&mut d, 5).unwrap();
+        assert_eq!(d.bag[5].n, 2);
+        d.time = 3.;
+        eat(&mut d, 5).unwrap();
+        assert_eq!(d.bag[5].n, 1);
+        d.time += 30.;
         tick(&mut d, 30., false);
         eat(&mut d, 5).unwrap();
         assert_eq!(d.stats.power(), 1.25);

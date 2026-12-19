@@ -97,7 +97,7 @@ fn recipe(m: &Unit, u: &Ui, r: &Recipe) {
         }
     }
     u.icon(r.out, vec2(666., 185.), 50.);
-    let quantity = r.n.to_string();
+    let quantity = if m.id == MINER && r.out == 10 { "5–10".into() } else { r.n.to_string() };
     u.text(
         &format!(
             "{}  x {}    ·    {} / {}",

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// 半开区间 0..LIMIT 是所有能进入背包、箱子与存档的物品。
 mod homestead;
-pub const LIMIT: usize = 428;
+pub const LIMIT: usize = 429;
 // 新物品沿用已发布编号；菜谱编号不连续，名称仍由食谱表唯一维护。
 const FRUIT: [[&str; 2]; 12] = [
     ["苹果", "Apple"],
@@ -132,6 +132,7 @@ pub fn name(id: usize, en: bool) -> &'static str {
         367..=387 => return homestead::name(id, en),
         crate::lighting::TORCH => return if en { "Torch" } else { "火把" },
         crate::lighting::FLOAT => return if en { "Hover lantern" } else { "悬浮灯" },
+        428 => return ["水壶", "Canteen"][en as usize],
         422..=427 => return crate::farm::produce::name(id, en),
         388..LIMIT => return crate::industry::catalog::name(id, en),
         56 => return name(4, en),
@@ -193,10 +194,17 @@ pub struct Stack {
 fn unreforged(n: &u8) -> bool {
     *n == 0
 }
+pub const CANTEEN: usize = 428;
+impl Stack {
+    // 水壶不参与重铸，复用单件计数位记录已饮次数，旧档零值表示满壶。
+    pub fn drinks(self) -> u8 {
+        if self.id == CANTEEN && self.n > 0 { 5u8.saturating_sub(self.reforges) } else { 0 }
+    }
+}
 pub type Bag = Vec<Stack>;
 
 /// 配方的“鱼”兼容旧存档的通用鱼和所有新鱼种，不改变背包中的物种与堆叠。
-fn matches_cost(item: usize, id: usize) -> bool {
+pub(crate) fn matches_cost(item: usize, id: usize) -> bool {
     item == id || id == 3 && (102..222).contains(&item)
 }
 pub fn count(b: &[Stack], id: usize) -> u32 {
@@ -210,7 +218,7 @@ pub fn add(b: &mut [Stack], id: usize, n: u32) -> bool {
     insert(b, id, n, true)
 }
 pub fn put(b: &mut [Stack], s: Stack) -> bool {
-    if !crate::gear::unique(s.id) {
+    if s.id != CANTEEN && !crate::gear::unique(s.id) {
         return add(b, s.id, s.n);
     }
     if let Some(dst) = b.iter_mut().find(|x| x.n == 0) {
@@ -221,7 +229,7 @@ pub fn put(b: &mut [Stack], s: Stack) -> bool {
     }
 }
 pub(crate) fn stack_limit(id: usize) -> u32 {
-    if tier(id) > 0 || crate::gear::unique(id) {
+    if id == CANTEEN || tier(id) > 0 || crate::gear::unique(id) {
         1
     } else {
         100
@@ -327,7 +335,7 @@ pub fn take(b: &mut [Stack], id: usize, mut n: u32) -> bool {
     n == 0
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recipe {
     pub out: usize,
     pub n: u32,
@@ -364,6 +372,7 @@ pub fn recipes(station: usize) -> Vec<Recipe> {
             out,
             // 沙子一份与石块一份混合，材料不折损，一次得到两块。
             n: match out {
+                6 => 3,
                 286 => 2,
                 crate::lighting::TORCH => 4,
                 _ => 1,
@@ -377,12 +386,14 @@ pub fn recipes(station: usize) -> Vec<Recipe> {
             recipe(52, &[(5, 4)]);
             recipe(62, &[(0, 3)]);
             recipe(crate::lighting::TORCH, &[(10, 1), (5, 1)]);
+            recipe(6, &[(1, 1)]);
         }
         1 => {
             recipe(25, &[(7, 3)]);
             for out in 30..=32 {
                 recipe(out, &[(5, 2), (6, 3)])
             }
+            recipe(CANTEEN, &[(18, 1)]);
             recipe(33, &[(5, 2), (25, 1)]);
             recipe(26, &[(0, 4), (25, 1)]);
             recipe(
@@ -430,6 +441,7 @@ pub fn recipes(station: usize) -> Vec<Recipe> {
                 recipe(stone + 7, &[(stone, 1)]);
                 recipe(stone + 14, &[(stone, 1)]);
             }
+            recipe(6, &[(1, 1)]);
         }
         2 => {
             for (out, ore) in [(18, 11), (19, 12), (21, 14), (22, 15), (23, 16)] {
@@ -508,7 +520,7 @@ mod tests {
     #[test]
     fn equipment_and_tool_ranges() {
         for id in 0..LIMIT {
-            assert_ne!(name(id, true), "Unknown");
+            assert_ne!(name(id, true), "Unknown", "id={id}");
             assert_ne!(name(id, false), "未知物品");
             assert_eq!(tier(id) > 0, matches!(id, 30..=39 | 64..=66|284|384..=387));
             assert_eq!(

@@ -12,7 +12,7 @@ pub struct Roll {
 }
 mod marks;
 mod reforge;
-pub use reforge::{REFORGE_LIMIT, price, reforge};
+pub use reforge::{REFORGE_LIMIT, price, reforge, salvage};
 mod procs;
 #[cfg(test)]
 mod tests;
@@ -51,6 +51,9 @@ const AFFIX: [[&str; 2]; 6] = [
     ["节水", "Hydration"],
     ["幸运", "Luck"],
 ];
+pub fn axe(id: usize) -> bool {
+    matches!(id, 30 | 34 | 37)
+}
 pub fn weapon(id: usize) -> bool {
     matches!(id, 222..=241 | 360..=365)
 }
@@ -85,6 +88,9 @@ pub fn armor(s: Stack) -> f32 {
     }
 }
 pub fn valid(s: Stack) -> bool {
+    if s.id == items::CANTEEN {
+        return s.n == 1 && s.reforges <= 5 && s.roll.empty();
+    }
     if s.reforges > REFORGE_LIMIT || s.reforges != 0 && (!weapon(s.id) || s.n != 1) {
         return false;
     }
@@ -175,11 +181,16 @@ pub fn roll(id: usize, rare: bool) -> Roll {
 /// 试穿只复制七件装备和当前手持物，比较与战斗使用同一套公式。
 pub struct Loadout([Stack; 8]);
 impl Loadout {
+    pub(crate) fn weapon_only(hand: Stack) -> Self {
+        let mut slots = [Stack::default(); 8];
+        slots[7] = hand;
+        Self(slots)
+    }
     pub fn current(d: &Island) -> Self {
         let mut slots = [Stack::default(); 8];
         slots[..7].copy_from_slice(&d.gear);
         let hand = d.bag[56 + d.selected];
-        if weapon(hand.id) {
+        if weapon(hand.id) || axe(hand.id) {
             slots[7] = hand;
         }
         Self(slots)
@@ -255,6 +266,14 @@ pub fn defense(d: &Island) -> f32 {
 }
 // 游戏数值：伤害、逻辑像素距离、动作间隔。
 pub fn profile(s: Stack) -> (f32, f32, f32) {
+    if s.n > 0 && axe(s.id) {
+        let damage = match s.id {
+            30 => 14.,
+            34 => 16.,
+            _ => 18.,
+        };
+        return (damage, 110., 0.52);
+    }
     if s.n == 0 || !weapon(s.id) {
         return (12., 105., 0.38);
     }

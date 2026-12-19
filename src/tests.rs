@@ -504,7 +504,7 @@ fn craft_place_and_right_click_stations() {
     let furnace = SPAWN - Vec2::X * 90.;
     click(&mut g, furnace, false);
     click(&mut g, furnace, true);
-    assert_eq!(g.mode, Some(Mode::Furnace));
+    assert_eq!(g.mode, Some(Mode::Furnace(1)));
 }
 
 #[test]
@@ -525,8 +525,14 @@ fn mining_progression_uses_real_ores_bars_and_tools() {
         assert_eq!(g.data.world.nodes[0].cooldown > 0., allowed);
     };
     mine(&mut g, 13, false);
-    // 5 次煤共 15 份：6 铁（铁镐与合金各 3）、3 铜、3 青铜、3 合金。
-    for kind in [10, 10, 10, 10, 10, 11, 12, 12] {
+    // 每次 5–10 份，三次保底满足下方 15 次熔炼。
+    for _ in 0..3 {
+        let before = count(&g.data.bag, 10);
+        mine(&mut g, 10, true);
+        assert!((5..=10).contains(&(count(&g.data.bag, 10) - before)));
+    }
+    let coal = count(&g.data.bag, 10);
+    for kind in [11, 12, 12] {
         mine(&mut g, kind, true);
     }
     for _ in 0..6 {
@@ -559,7 +565,13 @@ fn mining_progression_uses_real_ores_bars_and_tools() {
     assert_eq!(g.hand(), Some(38));
     mine(&mut g, 16, true);
     mine(&mut g, 17, true);
-    assert_eq!(count(&g.data.bag, 10), 0);
+    assert_eq!(count(&g.data.bag, 10), coal - 15);
+    g.data.gear[5] = Stack { id: 28, n: 1, ..Default::default() };
+    for _ in 0..6 {
+        let before = count(&g.data.bag, 10);
+        mine(&mut g, 10, true);
+        assert!((5..=10).contains(&(count(&g.data.bag, 10) - before)));
+    }
 }
 
 #[test]
@@ -964,10 +976,8 @@ fn return_to_saves_commits_only_on_request() {
     g.data.id = id;
     g.data.name = "航海家".into();
     assert!(crate::persist(&mut g, &dir, false));
-    let mut hub = Pause {
-        screen: Screen::Menu,
-        ..Default::default()
-    };
+    let mut hub = Pause::default();
+    hub.screen=Screen::Menu;
     let click = |y| Controls {
         pressed: true,
         pointer: vec2(630., y),

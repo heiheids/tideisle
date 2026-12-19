@@ -20,7 +20,7 @@ pub(super) fn recipes(id: usize) -> &'static [Recipe] {
             12, 11, 13, 10, 1, 14, 15, 16, 17, 339, 340, 341, 342, 343, 344, 345,
         ]
         .into_iter()
-        .map(|id| one(id, if id == 1 { 6 } else { 3 }, &[]))
+        .map(|id| one(id, match id { 1 => 6, 10 => 5, _ => 3 }, &[]))
         .collect();
         t[SMELTER] = items::recipes(2);
         for r in &mut t[SMELTER] {
@@ -130,7 +130,14 @@ fn process(w: &mut World, u: &mut Unit, t: f32) -> bool {
     }
 
     let mut out = u.output.clone();
-    if !items::add(&mut out, r.out, r.n) {
+    let quantity = if u.id == MINER && r.out == 10 {
+        // 空间不足时等到整批可以放下，不能每拍重抽直到只产出最小值。
+        if !items::fits(&out, 10, 10) { return false; }
+        rand::gen_range(5, 11)
+    } else {
+        r.n
+    };
+    if !items::add(&mut out, r.out, quantity) {
         return false;
     }
     if u.id == STILL

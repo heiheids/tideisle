@@ -142,7 +142,7 @@ pub async fn run() {
                     "mini" => atlas.mini(&g.data, &u, &art),
                     "bag" => inv.draw(&g.data, Mode::Bag, &u),
                     "bench" => inv.draw(&g.data, Mode::Bench, &u),
-                    "forge" => inv.draw(&g.data, Mode::Furnace, &u),
+                    "forge" => inv.draw(&g.data, Mode::Furnace(0), &u),
                     _ => {
                         panels.book.tab = match name {
                             "combat" => 5,
@@ -201,6 +201,58 @@ pub async fn run() {
             get_screen_data().export_png(&format!("combat-guide-{page}.png"));
             next_frame().await;
         }
+        return;
+    }
+    if let Some(which) = std::env::args()
+        .skip_while(|a| a != "--sheet-detail")
+        .nth(1)
+    {
+        use crate::inventory::{Inventory, Mode};
+        let mut inv = Inventory::default();
+        let stack = |id: usize, grade: u8, mods: [u8; 3]| items::Stack {
+            id,
+            n: 1,
+            roll: crate::gear::Roll { grade, mods },
+            ..Default::default()
+        };
+        g.data.bag[56] = stack(238, 4, [10, 61, 70]);
+        g.data.gear = vec![
+            stack(275, 4, [20, 61, 71]),
+            stack(251, 4, [14, 31, 71]),
+            stack(50, 4, [24, 72, 0]),
+            stack(47, 3, [16, 41, 0]),
+            stack(29, 4, [25, 58, 0]),
+            stack(28, 4, [35, 60, 0]),
+            stack(27, 4, [7, 73, 0]),
+        ];
+        g.data.name = "测试快照".into();
+        g.data.en = which == "en";
+        inv.open_details();
+        for _ in 0..2 {
+            View::new().interface(1).activate();
+            next_frame().await;
+        }
+        let _ = art.paint(&g, &sea, false, 1., &u);
+        View::new().interface(1).activate();
+        inv.draw(
+            &g.data,
+            Mode::Bag,
+            &Ui {
+                cursor: vec2(310., 187.),
+                ..u
+            },
+        );
+        next_frame().await;
+        View::new().interface(1).activate();
+        inv.draw(
+            &g.data,
+            Mode::Bag,
+            &Ui {
+                cursor: vec2(310., 187.),
+                ..u
+            },
+        );
+        get_screen_data().export_png(&format!("sheet-details-{which}.png"));
         return;
     }
     for frame in 0..15 {
@@ -407,6 +459,115 @@ pub async fn run() {
             world.activate();
             set_camera(&crate::viewport::camera(Rect::new(320., 172., 640., 360.)));
             let _ = art.paint(&g, &sea, false, 1., &probe);
+            if frame == 1 {
+                get_screen_data().export_png(&format!("{name}.png"));
+            }
+            next_frame().await;
+        }
+    }
+
+    // 使用临时角色和模拟岛屿，预览不触碰真实角色册及房间密码。
+    let mut f = crate::profiles::Front::demo();
+    let title = crate::title::Title::default();
+    let entries: Vec<_> = (1..=5)
+        .map(|i| crate::save::Entry {
+            id: i,
+            name: ["新的世界", "日落湾", "风铃群岛", "松林港", "珊瑚海"][i as usize - 1].into(),
+            rules: g.data.rules,
+            seed: 73 + i,
+            spirit: false,
+            character: i as usize % 4,
+            time: 320.,
+        })
+        .collect();
+    let inv = crate::inventory::Inventory::default();
+    let mut panels = Panels::default();
+    panels.selected = Some(1);
+    g.data.bag[56] = items::Stack {
+        id: items::CANTEEN,
+        n: 1,
+        reforges: 3,
+        ..Default::default()
+    };
+    let mut inv = inv;
+    for (i, id) in [(0, 12), (1, 11), (2, 10)] {
+        g.data.bag[i] = items::Stack {
+            id,
+            n: 8,
+            ..Default::default()
+        };
+        inv.update(
+            &mut g.data,
+            crate::inventory::Mode::Furnace(0),
+            &crate::input::Controls {
+                pointer: vec2(224. + i as f32 * 58., 161.),
+                right: true,
+                shift: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(g.data.bag[i].n, 0);
+    }
+    crate::inventory::smelt::tick(&mut g.data);
+    g.data.time += 11.;
+    crate::inventory::smelt::tick(&mut g.data);
+    for name in [
+        "front",
+        "world-setup",
+        "game-menu",
+        "open-lan",
+        "profiles",
+        "save-character",
+        "multiplayer",
+        "furnace",
+        "canteen",
+    ] {
+        for frame in 0..2 {
+            View::new().activate();
+            clear_background(Color::from_hex(0x103745));
+            if matches!(name, "game-menu" | "open-lan" | "furnace" | "canteen") {
+                let _ = art.paint(&g, &sea, false, 1., &u);
+            } else {
+                title.paint(&u, 1., true, name != "front");
+            }
+            match name {
+                "world-setup" => {
+                    let mut hub = crate::pause::Pause::default();
+                    hub.setup(false);
+                    hub.seed = "2380007".into();
+                    hub.draw(&g.data, &u, false);
+                }
+                "game-menu" => {
+                    g.data.title = "日落湾".into();
+                    g.data.name = "小满".into();
+                    g.data.character = 2;
+                    g.data.profile = 3;
+                    let mut hub = crate::pause::Pause::default();
+                    hub.screen = crate::pause::Screen::Menu;
+                    hub.draw(&g.data, &u, false);
+                }
+                "open-lan" => {
+                    f.online_here(&g.data);
+                    f.draw_network(&entries, &u, &art.people);
+                }
+                "profiles" => {
+                    f.show(crate::profiles::Page::Manage);
+                    f.draw(&u, &art.people, &g.data);
+                }
+                "save-character" => {
+                    panels.draw(Page::Saves, &g.data, &entries, &u);
+                    f.strip(&u, &art.people);
+                }
+                "multiplayer" => {
+                    f.online(&entries);
+                    f.draw_network(&entries, &u, &art.people);
+                }
+                "furnace" => inv.draw(&g.data, crate::inventory::Mode::Furnace(0), &u),
+                "canteen" => {
+                    hud::draw(&g, &u, u.cursor);
+                }
+                _ => (),
+            }
             if frame == 1 {
                 get_screen_data().export_png(&format!("{name}.png"));
             }

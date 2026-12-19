@@ -204,6 +204,10 @@ fn hash(x: i32, y: i32) -> f32 {
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     (h ^ (h >> 16)) as f32 / u32::MAX as f32
 }
+pub(crate) fn sandy_shore(p: Vec2, distance: f32) -> bool {
+    distance > -24. - noise(p / 39.) * 17.
+}
+
 fn noise(p: Vec2) -> f32 {
     let q = p.floor();
     let (x, y) = (q.x as i32, q.y as i32);

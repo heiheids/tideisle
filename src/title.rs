@@ -11,23 +11,29 @@ pub enum Choice {
     Resume,
     New,
     Saves,
+    Characters,
+    Online,
     Settings,
     Guide,
     Quit,
 }
 use Choice::*;
-const ROWS: [Choice; 6] = [Resume, New, Saves, Settings, Guide, Quit];
+const ROWS: [Choice; 8] = [
+    Resume, New, Saves, Characters, Online, Settings, Guide, Quit,
+];
 // 首页的单色像素图标：三角、船、档案、齿轮、书、门。
-const SIGNS: [[u8; 8]; 6] = [
+const SIGNS: [[u8; 8]; 8] = [
     [64, 96, 120, 126, 126, 120, 96, 64],
     [8, 24, 58, 122, 251, 8, 255, 126],
     [254, 146, 146, 254, 130, 186, 130, 254],
+    [24, 60, 60, 24, 126, 255, 219, 153],
+    [60, 36, 60, 24, 126, 66, 231, 231],
     [24, 90, 126, 231, 231, 126, 90, 24],
     [0, 102, 153, 153, 153, 153, 102, 0],
     [248, 136, 132, 190, 190, 132, 136, 248],
 ];
 fn button(i: usize) -> Rect {
-    Rect::new(77., 235. + 60. * i as f32, 284., 49.)
+    Rect::new(77., 230. + 53. * i as f32, 284., 46.)
 }
 #[derive(Default)]
 pub struct Title {
@@ -37,21 +43,21 @@ pub struct Title {
 }
 impl Title {
     pub fn update(&mut self, c: &Controls, saves: bool) -> Option<Choice> {
-        let count = if saves { 6 } else { 5 };
+        let count = if saves { 8 } else { 7 };
         self.focus = self.focus.min(count - 1);
         if c.pointer != self.pointer || c.pressed {
             self.pointer = c.pointer;
             if let Some(i) = (0..count).find(|&i| button(i).contains(c.pointer)) {
                 self.focus = i;
                 if c.pressed {
-                    return Some(ROWS[i + 6 - count]);
+                    return Some(ROWS[i + 8 - count]);
                 }
             }
         }
         match c.raw? {
             KeyCode::Down | KeyCode::S => self.focus = (self.focus + 1) % count,
             KeyCode::Up | KeyCode::W => self.focus = (self.focus + count - 1) % count,
-            KeyCode::Enter | KeyCode::KpEnter => return Some(ROWS[self.focus + 6 - count]),
+            KeyCode::Enter | KeyCode::KpEnter => return Some(ROWS[self.focus + 8 - count]),
             _ => (),
         }
         None
@@ -127,14 +133,16 @@ impl Title {
             u.tr("继续游戏", "Continue"),
             u.tr("新的旅程", "New game"),
             u.tr("加载存档", "Load game"),
+            u.tr("角色管理", "Characters"),
+            u.tr("联机游戏", "LAN game"),
             u.tr("游戏设置", "Settings"),
             u.tr("岛民手册", "Island guide"),
             u.tr("退出游戏", "Quit game"),
         ];
         let start = usize::from(!saves);
-        for (i, k) in (start..6).enumerate() {
+        for (i, k) in (start..8).enumerate() {
             let mut r = button(i);
-            let active = i == self.focus.min(5 - start);
+            let active = i == self.focus.min(7 - start);
             let fg = if active { INK } else { PAPER };
             if active {
                 r.x += 5.;
@@ -172,7 +180,7 @@ impl Title {
             } else {
                 u.tr("方向键选择  /  Enter 确认", "Arrows to select  /  Enter")
             },
-            vec2(cx, button(6 - start).y + 11.),
+            vec2(cx, button(8 - start).y + 11.),
             16,
             MINT,
             282.,

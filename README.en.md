@@ -1,6 +1,6 @@
 # Tide Isle · 潮生岛
 
-[简体中文](README.md) · English | **v0.18.8** · Windows / Android · [GPL-3.0-only](LICENSE)
+[简体中文](README.md) · English | **v0.18.21** · Windows / Android · [GPL-3.0-only](LICENSE)
 
 ![Island landscape in Tide Isle](assets/title.png)
 
@@ -8,7 +8,24 @@ Shake a tree for your first branch, build a workbench, then launch a raft and ch
 
 - **Settle in.** Grow crops, fish, cook, dig freshwater pools and reclaim land. Expand a workshop into a production line.
 - **Set sail.** Mark villages and ore deposits on your chart. Watch the seasons, tides and daylight as you prepare for a dungeon expedition.
-- **Play together.** Up to eight players including the host. Use the same game version (protocol 21) on a trusted LAN.
+- **Play together.** Up to eight players including the host. Use the same game version (protocol 24) on a trusted LAN.
+
+## Automatic LAN address copying in v0.18.21
+
+When you start hosting from the title screen or in game, the game copies your LAN address (`IPv4:port`) and displays “Address copied to clipboard”. Friends can paste the address to join. Share the password separately.
+
+## World names and in-game hosting in v0.18.20
+
+- Choose a save name of up to 24 characters during world setup. The default is **New World**. Save lists, the pause menu and rooms show the world name. Older saves keep their names. Identically named worlds remain separate.
+- Choose **Menu → Open to LAN** to use the same LAN screen while playing. Host the current world with the current character and set a password and a limit of 2–8 players. Alternatively, join another room and disconnect to return to your island. Use **Manage room** while connected.
+
+## Characters and LAN play in v0.18.19
+
+- Use **Characters** to create or delete up to eight local characters. Select a character at the bottom of **Load game**. Each island remembers the last selection. On upgrade, the game imports local characters from recent saves first and skips visiting players.
+- The roster lives in `characters.json` in the saves directory. Inventory, equipment and progress stay with each character on each island. Deleting a character removes access to their personal items. Islands and shared chests remain.
+- Open **LAN game**. On the left, pick a save and character and set a password of 6–32 printable ASCII characters without spaces. On the right, enter the host's LAN IPv4 address (optional `:38645`), password and character. The host can check the local address and approve requests under **LAN** in the upper right. Visitor progress stays on the host island.
+- The hotbar shows remaining drinks. Keep the empty canteen selected and right-click nearby fresh water to refill it.
+- Right-click a furnace and drag materials and coal into the six input slots and one fuel slot. You can also use `Shift + right-click`. Each batch takes 8 seconds and one coal. Smelting continues after closing the panel and pauses when the six output slots have no room.
 
 ## Your first workbench
 

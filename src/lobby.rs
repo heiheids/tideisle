@@ -18,6 +18,7 @@ pub struct Lobby {
     editing: bool,
     focused: bool,
     invalid: bool,
+    refusal: Option<bool>,
     selected: bool,
     wait_for_release: bool,
 }
@@ -59,7 +60,13 @@ impl Lobby {
     pub fn new() -> Self {
         Self::default()
     }
+    pub fn rejected(&mut self, storage: bool) {
+        self.naming();
+        self.invalid = true;
+        self.refusal = Some(storage);
+    }
     pub fn naming(&mut self) {
+        self.refusal = None;
         self.editing = true;
         self.focused = !crate::ui::touch_hints();
         self.invalid = false;
@@ -288,8 +295,8 @@ impl Lobby {
             ui.button(NEXT, self.tr("下一步", "Next"), GOLD, 24);
             if adding {
                 self.tr(
-                    "加入当前岛屿，角色共用储物箱",
-                    "Join this island and share its chests",
+                    "每座岛的背包、装备和进度分别保存",
+                    "Inventory, equipment and progress are saved per island",
                 )
             } else if crate::ui::touch_hints() {
                 self.tr("点按角色，再点下一步", "Tap a character, then tap Next")
@@ -352,14 +359,24 @@ impl Lobby {
             ui.button(
                 PLAY,
                 if adding {
-                    self.tr("加入当前岛屿", "Join island")
+                    self.tr("创建角色", "Create character")
                 } else {
                     self.tr("下一步 · 世界设定", "Next · World settings")
                 },
                 GOLD,
                 24,
             );
-            if self.invalid {
+            if self.invalid && self.refusal == Some(true) {
+                self.tr(
+                    "无法保存角色，请检查存储空间",
+                    "Cannot save character. Check storage.",
+                )
+            } else if self.invalid && self.refusal == Some(false) {
+                self.tr(
+                    "该名字与外观已使用或名字无效，请更换名字",
+                    "Duplicate character or invalid name. Try another.",
+                )
+            } else if self.invalid {
                 self.tr(
                     "请先输入名字，至少包含一个汉字、字母或数字",
                     "Please enter at least one letter or number.",

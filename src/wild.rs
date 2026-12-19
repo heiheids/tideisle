@@ -145,7 +145,7 @@ impl Wild {
         // 地表最多 128 只；每个群系内外两座遗迹，各有八个守卫。
         let rooms = crate::biome::ALL.len() * 2;
         self.next_night.is_finite()
-            && self.animals.len() <= 128 + rooms * 8 + 3 * swarm::POPULATION
+            && self.animals.len() <= 128 + rooms * (7 * 3 + 1) + 3 * swarm::POPULATION
             && self.visits.len() <= rooms + 3
             && self.visits.iter().all(|(_, t)| t.is_finite())
             && self
@@ -678,12 +678,15 @@ pub fn strike(d: &mut Island, p: Vec2, key: Option<bool>) -> Option<String> {
     let hand = d.bag[56 + d.selected];
     let outfit = gear::Loadout::current(d);
     let (damage, _, period) = outfit.strike(d);
-    let weapon = if hand.n > 0 && gear::weapon(hand.id) {
+    let weapon = if hand.n > 0 && (gear::weapon(hand.id) || gear::axe(hand.id)) {
         hand.id
     } else {
         0
     };
     let style = crate::combat::style(weapon);
+    if key == Some(true) && gear::axe(weapon) {
+        return None;
+    }
     let heavy = key == Some(true) && weapon != 0;
     if weapon == 0
         && !d.wild.animals.iter().any(|a| {

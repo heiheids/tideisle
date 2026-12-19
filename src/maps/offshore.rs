@@ -2,7 +2,7 @@
 //! 或更换世界时不需要另外保存游标，也不向存档、联机状态写入任何数据。
 use super::*;
 
-fn button(kind: u8) -> Rect {
+pub(crate) fn button(kind: u8) -> Rect {
     rect(898. + 96. * f32::from(kind - 1), 480., 92., 36.)
 }
 

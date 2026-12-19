@@ -7,11 +7,17 @@ use crate::{
     ui::Ui,
 };
 use macroquad::prelude::*;
+mod chest;
+pub(crate) mod bench;
+pub(crate) mod smelt;
 mod creative;
 mod search;
 pub(crate) use search::Search;
 pub(crate) mod tooltip;
+const COMPARE: Rect = Rect::new(711.,31.,171.,42.);
+pub(crate) const TRASH: Rect = Rect::new(204., 91., 82., 37.);
 const SORT: Rect = Rect::new(370., 91., 82., 37.);
+const CHEST_SORT: Rect = Rect::new(710., 31., 158., 42.);
 const SEARCH: Rect = Rect::new(878., 89., 345., 39.);
 const CARD: u32 = 0x194656;
 const ERROR: u32 = 0xffac91;
@@ -21,7 +27,7 @@ const DEEP: u32 = 0x0e2c3a;
 pub enum Mode {
     Bag,
     Bench,
-    Furnace,
+    Furnace(usize),
     Kitchen(usize),
     Oven(usize),
     Sleep(usize),
@@ -36,7 +42,7 @@ impl Mode {
             Self::Kitchen(_) | Self::Oven(_) | Self::Sleep(_) => vec![],
             Self::Bag => items::recipes(0),
             Self::Bench => items::recipes(1),
-            Self::Furnace => items::recipes(2),
+            Self::Furnace(_) => items::recipes(2),
             Self::Chest(_) | Self::Waystone(_) | Self::Trade(..) | Self::Machine(_) => vec![],
         }
     }
@@ -46,13 +52,18 @@ enum Cell {
     Bag(usize),
     Gear(usize),
     Chest(usize, usize),
+    Furnace(usize,usize),
+    /// 角色独立销毁格，放入下一件之前可取回。
+    Trash,
 }
 impl Cell {
     fn get(self, d: &Island) -> Stack {
         match self {
             Self::Bag(i) => d.bag[i],
             Self::Gear(i) => d.gear[i],
+            Self::Furnace(k,i)=>d.world.smelts.get(&k).map_or(Stack::default(),|b|b.slots[i]),
             Self::Chest(k, i) => d.world.built[k].chest[i],
+            Self::Trash => d.trash.unwrap_or_default(),
         }
     }
     fn set(self, d: &mut Island, s: Stack) {
@@ -60,14 +71,20 @@ impl Cell {
         match self {
             Self::Bag(i) => d.bag[i] = s,
             Self::Gear(i) => d.gear[i] = s,
+            Self::Furnace(k,i)=>{
+                let b=d.world.smelts.entry(k).or_default();
+                b.slots[i]=s;
+                if b.empty(){d.world.smelts.remove(&k);}
+            }
             Self::Chest(k, i) => d.world.built[k].chest[i] = s,
+            Self::Trash => d.trash = (s.n != 0).then_some(s),
         }
     }
     fn limit(self, id: usize) -> u32 {
         match self {
+            Self::Furnace(_,i) if !smelt::accepts(i,id)=>0,
             Self::Gear(i) => u32::from(items::slot(id) == Some(i)),
-            _ if items::tier(id) > 0 || crate::gear::unique(id) => 1,
-            _ => 100,
+            _ => items::stack_limit(id),
         }
     }
     fn rect(self) -> Rect {
@@ -75,15 +92,20 @@ impl Cell {
             Self::Bag(i) => grid(204., 141., 58., 8, i),
             Self::Gear(i) => grid(46., 141., 66., 1, i),
             Self::Chest(_, i) => grid(713., 117., 51., 10, i),
+            Self::Furnace(_,i)=>smelt::slot(i),
+            Self::Trash => TRASH,
         }
     }
     fn at(mode: Mode, p: Vec2) -> Option<Self> {
         (0..64)
             .map(Self::Bag)
+            .chain(std::iter::once(Self::Trash))
             .chain((0..7).map(Self::Gear))
             .find(|s| s.rect().contains(p))
             .or_else(|| {
-                if let Mode::Chest(k) = mode {
+                if let Mode::Furnace(k)=mode{
+                    (0..13).map(|i|Self::Furnace(k,i)).find(|s|s.rect().contains(p))
+                }else if let Mode::Chest(k) = mode {
                     (0..100)
                         .map(|i| Self::Chest(k, i))
                         .find(|s| s.rect().contains(p))
@@ -101,7 +123,7 @@ fn grid(x: f32, y: f32, pitch: f32, cols: usize, i: usize) -> Rect {
         pitch - 4.,
     )
 }
-fn gear_label(i: usize, en: bool) -> &'static str {
+pub(crate) fn gear_label(i: usize, en: bool) -> &'static str {
     let (zh, english) = [
         ("头部", "Head"),
         ("上衣", "Body"),
@@ -140,12 +162,53 @@ fn creative_group(id: usize) -> usize {
         | 346..=359
         | 367..=383
         | 403..=421 => 1,
-        26 | 30..=39 | 64..=66 | 284 | 384..=387 | 398 => 2,
+        26 | 30..=39 | 64..=66 | 284 | 384..=387 | 398 | items::CANTEEN => 2,
         222..=241 | 360..=365 => 3,
         27..=29 | 40..=51 | 242..=249 | 274..=278 => 4,
         76..=101 | 281..=283 | 293..=324 | 331..=338 | 366 | 425..=427 => 5,
         _ => 7,
     }
+}
+#[test]
+fn bench_canteen_five_drinks() {
+    let mut d = Island::default();
+    let inv = Inventory { category: 1, ..Default::default() };
+    let list = inv.visible(&d, Mode::Bench);
+    assert_eq!(list[4].out, items::CANTEEN);
+    assert!(ROWS >= 5);
+    assert_eq!(creative_group(items::CANTEEN), 2);
+    d.bag = vec![Stack::default(); 64];
+    assert!(items::add(&mut d.bag, 18, 1));
+    assert!(list[4].make(&mut d.bag));
+    assert_eq!(items::count(&d.bag, 18), 0);
+    assert!(crate::food::eat_seconds(items::CANTEEN).is_some());
+    d.stats.thirst = 100.;
+    crate::food::eat(&mut d, 0).unwrap();
+    assert_eq!(d.bag[0].drinks(), 5);
+    for left in (0..5).rev() {
+        d.time += 4.;
+        d.stats.thirst = 7.;
+        crate::food::eat(&mut d, 0).unwrap();
+        assert_eq!(d.stats.thirst, 100.);
+        assert_eq!(d.bag[0].drinks(), left);
+        if left > 0 {
+            assert!(crate::gear::valid(d.bag[0]));
+            let saved = serde_json::to_vec(&d.bag[0]).unwrap();
+            d.bag[0] = Stack::default();
+            assert!(items::put(&mut d.bag, serde_json::from_slice(&saved).unwrap()));
+            assert_eq!(d.bag[0].drinks(), left);
+        }
+    }
+    assert_eq!(d.bag[0].id,items::CANTEEN);
+    assert!(crate::gear::valid(d.bag[0]));
+    d.bag.swap(0,56);
+    d.selected=0;
+    let p=vec2(-166.,-62.);
+    assert!(crate::water::drink(&mut d,vec2(2000.,2000.)).is_none());
+    assert_eq!(d.bag[56].drinks(),0);
+    d.player=p+Vec2::X*90.;
+    crate::water::drink(&mut d,p).unwrap();
+    assert_eq!(d.bag[56].drinks(),5);
 }
 fn group_rect(i: usize) -> Rect {
     rect(224. + 74. * i as f32, 31., 70., 42.)
@@ -172,7 +235,8 @@ impl Inventory {
     fn cell(&self, d: &Island, s: Cell, ui: &Ui) {
         let r = s.rect();
         let p = r.center();
-        let stack = self.displayed(s, s.get(d));
+        let raw = s.get(d);
+        let stack = self.displayed(s, raw);
         let chosen = self.source.is_some_and(|(src, _)| src == s);
         let hover = r.contains(ui.cursor);
         let hot = matches!(s,Cell::Bag(i) if i>=56);
@@ -207,7 +271,11 @@ impl Inventory {
                 ui.icon(stack.id, p, r.w - 8.);
             }
             crate::gear::badges(stack, r);
-            if stack.n > 1 {
+            if stack.id == items::CANTEEN {
+                let b = rect(r.x + r.w - 31., r.y + r.h - 19., 31., 19.);
+                ui.boxy(b, DEEP);
+                ui.text(&format!("{}/5", stack.drinks()), b.center(), 14, MINT, 27.);
+            } else if stack.n > 1 {
                 let w = if stack.n >= 100 { 32. } else { 24. };
                 let b = rect(r.x + r.w - w, r.y + r.h - 19., w, 19.);
                 ui.boxy(b, DEEP);
@@ -229,6 +297,16 @@ impl Inventory {
                     ..Default::default()
                 },
             );
+        }
+        if let Some(id) = s.reservation(d) {
+            if stack.n == 0 {
+                ui.icon(id, p, 28.);
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.15, 0.04, 0.21, 0.55));
+            }
+            let pink = Color::from_hex(0xff56b3);
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, 5., pink);
+            draw_rectangle_lines(r.x + 6., r.y + 4., 9., 10., 3., pink);
+            draw_rectangle(r.x + 4., r.y + 9., 13., 9., pink);
         }
         if let Cell::Bag(i) = s
             && i >= 56
@@ -259,13 +337,31 @@ impl Inventory {
                 .collect();
         }
         let mut list = mode.recipes();
-        if mode == Mode::Bench && self.category > 0 {
-            list.retain(|r| self.category == category(r.out));
+        if mode == Mode::Bench {
+            if self.category > 0 {
+                list.retain(|r| self.category == category(r.out));
+            } else if !d.rules.creative() {
+                let matches = self.search.matcher();
+                list.retain(|r| matches(r.out));
+            }
+            if !d.rules.creative() {
+                let stock = bench::Stock::new(d, self.bench_at);
+                // 稳定排序，材料状态相同时保留配方表顺序。
+                list.sort_by_cached_key(|r| !stock.can(d, r));
+                if let Some((slot, recipe)) = &self.pinned_card
+                    && *slot < list.len() && *slot / ROWS == self.page
+                    && let Some(index) = list.iter().position(|r| r == recipe)
+                    && index != *slot
+                {
+                    let card = list.remove(index);
+                    list.insert(*slot, card);
+                }
+            }
         }
         list
     }
     fn hovered(&self, d: &Island, mode: Mode, cursor: Vec2) -> Option<(Stack, Rect)> {
-        if let Some(cell) = Cell::at(mode, cursor) {
+        if let Some(cell) = Cell::at(if self.forge{Mode::Bag}else{mode}, cursor) {
             let s = match cell {
                 Cell::Chest(k, i) => *d.world.built.get(k)?.chest.get(i)?,
                 _ => cell.get(d),
@@ -273,7 +369,7 @@ impl Inventory {
             let s = self.displayed(cell, s);
             return (s.n > 0).then_some((s, cell.rect()));
         }
-        if self.forge {
+        if self.forge && !self.sheet {
             for (index, label) in [
                 (self.target, rect(744., 162., 444., 34.)),
                 (self.rune, rect(729., 535., 475., 34.)),
@@ -285,7 +381,7 @@ impl Inventory {
             }
             return None;
         }
-        if self.sheet || matches!(mode, Mode::Chest(_)) {
+        if self.sheet || matches!(mode, Mode::Chest(_)|Mode::Furnace(_)) {
             return None;
         }
         let i = (0..ROWS).find(|&i| row(i).contains(cursor))?;
@@ -302,6 +398,7 @@ impl Inventory {
     }
     fn recipes(&self, d: &Island, mode: Mode, ui: &Ui) {
         let list = self.visible(d, mode);
+        let stock = (mode == Mode::Bench && !d.rules.creative()).then(|| bench::Stock::new(d, self.bench_at));
         let pages = list.len().div_ceil(ROWS).max(1);
         let page = self.page.min(pages - 1);
         let title = match mode {
@@ -309,12 +406,12 @@ impl Inventory {
             Mode::Bag if d.rules.creative() => ui.tr("创造物品", "Creative"),
             Mode::Bag => ui.tr("随身制作", "Handcraft"),
             Mode::Bench => ui.tr("工作台", "Workbench"),
-            Mode::Furnace => ui.tr("熔炉", "Furnace"),
+            Mode::Furnace(_) => ui.tr("熔炉", "Furnace"),
             Mode::Chest(_) | Mode::Waystone(_) | Mode::Trade(..) | Mode::Machine(_) => return,
         };
         ui.text(title, vec2(798., 108.), 23, GOLD, 156.);
         let catalog = mode == Mode::Bag && d.rules.creative();
-        if catalog {
+        if catalog || (mode == Mode::Bench && !d.rules.creative() && self.category == 0) {
             self.search.draw(SEARCH, ui);
             if list.is_empty() {
                 ui.text(
@@ -336,6 +433,8 @@ impl Inventory {
                         "创造免耗材 · 持有量与原用量",
                         "Free craft · owned / normal cost",
                     )
+                } else if mode == Mode::Bench {
+                    ui.tr("背包 + 32 小格内箱子 / 用量", "Bag + chests within 32 tiles / cost")
                 } else {
                     ui.tr(
                         "点击制作  /  持有量与用量",
@@ -351,7 +450,7 @@ impl Inventory {
         for (j, r) in list.iter().skip(page * ROWS).take(ROWS).enumerate() {
             let card = row(j);
             let y = card.y;
-            let good = creative::transaction(d, r).can(&d.bag);
+            let good=stock.as_ref().map_or_else(|| creative::transaction(d, r).can(&d.bag), |s| s.can(d,r));
             let hover = card.contains(ui.cursor);
             ui.boxy(
                 card,
@@ -379,7 +478,7 @@ impl Inventory {
             let status = if good {
                 if catalog {
                     ui.tr("免费获取", "Take free")
-                } else if mode == Mode::Furnace {
+                } else if matches!(mode, Mode::Furnace(_)) {
                     ui.tr("熔炼", "Smelt")
                 } else {
                     ui.tr("制作", "Craft")
@@ -419,7 +518,7 @@ impl Inventory {
             let w = if catalog && r.n > 1 { 355. } else { 428. } / r.cost.len().max(1) as f32;
             for (i, &(id, n)) in r.cost.iter().enumerate() {
                 let x = 780. + w * i as f32;
-                let have = items::count(&d.bag, id);
+                let have = stock.as_ref().map_or_else(|| items::count(&d.bag,id), |s| s.count(d,id));
                 ui.icon(id, vec2(x + 13., y + 46.), 26.);
                 ui.text(
                     &format!("{} {}/{}", items::name(id, d.en), have, n),
@@ -449,7 +548,7 @@ impl Inventory {
                 PAPER,
                 226.,
             );
-        } else {
+        } else if list.len() <= 4 {
             ui.boxy(rect(712., 443., 511., 151.), DEEP);
             ui.icon(52, vec2(790., 518.), 96.);
             ui.text(
@@ -502,7 +601,8 @@ impl Inventory {
             return;
         }
         if let Mode::Waystone(i) = mode {
-            return crate::travel::draw(d, ui, i, self.page);
+            crate::travel::draw(d, ui, i, self.page);
+            return self.stone_editor.draw(ui);
         }
         crate::viewport::veil(Color::new(0.01, 0.08, 0.12, 0.66));
         ui.boxy(panel(), INK);
@@ -530,7 +630,12 @@ impl Inventory {
             {
                 ui.button(group_rect(i), ui.tr(z, e), self.category == i);
             }
-        } else if mode != Mode::Bench {
+        } else if mode == Mode::Bag && self.sheet {
+            ui.text(ui.tr("装备属性", "Equipment"),vec2(463.,52.),23,GOLD,360.);
+            ui.button(COMPARE, if self.compare { ui.tr("装备明细", "Equipment") } else { ui.tr("试穿与履历", "Compare & XP") }, self.compare);
+        } else if matches!(mode,Mode::Furnace(_)) && !self.forge {
+            ui.text(ui.tr("熔炉  ·  手动放入原料和煤，自动开炉","Furnace  ·  Add materials and coal to start"),vec2(545.,52.),20,GOLD,580.);
+        } else if mode != Mode::Bench && !matches!(mode, Mode::Chest(_)) {
             ui.text(
                 ui.gesture(
                     "左键选取或拖动  /  同类合并  /  右键放一件",
@@ -555,7 +660,7 @@ impl Inventory {
                 self.sheet,
             );
         }
-        if mode == Mode::Furnace {
+        if matches!(mode, Mode::Furnace(_)) {
             ui.button(
                 forge_tab(),
                 if self.forge {
@@ -608,17 +713,7 @@ impl Inventory {
                 71.,
             )
         }
-        ui.text(
-            &format!(
-                "{}   {} / 64",
-                ui.tr("背包", "Bag"),
-                d.bag.iter().filter(|s| s.n > 0).count()
-            ),
-            vec2(284., 110.),
-            20,
-            GOLD,
-            153.,
-        );
+        ui.text(ui.tr("背包", "Bag"), vec2(326., 110.), 20, GOLD, 80.);
         if !self.sheet && !self.forge {
             ui.button(SORT, ui.tr("排序", "Sort"), false);
         }
@@ -636,6 +731,20 @@ impl Inventory {
         for i in 0..64 {
             self.cell(d, Cell::Bag(i), ui)
         }
+        if !self.forge {
+            let r = Cell::Trash.rect();
+            ui.boxy(r, 0xffc9ba);
+            if let Some(stack) = d.trash {
+                ui.bag_icon(d, stack.id, r.center(), 27.);
+                if stack.n > 1 {
+                    let badge = rect(r.right() - 25., r.bottom() - 18., 23., 16.);
+                    ui.boxy(badge, DEEP);
+                    ui.text(&stack.n.to_string(), badge.center(), 12, PAPER, 20.);
+                }
+            } else {
+                ui.text(ui.tr("销毁", "Trash"), r.center(), 18, INK, r.w - 14.);
+            }
+        }
         if let Mode::Chest(k) = mode {
             if let Some(site) = d.world.built.get(k)
                 && site.chest.len() == 100
@@ -651,12 +760,21 @@ impl Inventory {
                     GOLD,
                     456.,
                 );
+                ui.button(CHEST_SORT, ui.tr("整理箱子", "Sort chest"), false);
+                ui.button(chest::LOCK, if self.lock_mode { ui.tr("结束锁定", "Done locking") } else { ui.tr("锁定箱格", "Lock slots") }, self.lock_mode);
+                ui.text(ui.tr("粉色锁格优先存入，满后放普通格", "Pink slots fill first, then regular slots"), vec2(465., 52.), 17, MINT, 435.);
                 for i in 0..100 {
                     self.cell(d, Cell::Chest(k, i), ui)
                 }
             }
+        } else if let Mode::Furnace(k)=mode && !self.forge{
+            smelt::draw(self,d,k,ui);
         } else if self.sheet && mode == Mode::Bag {
-            crate::sheet::draw(d, ui, Cell::at(mode, ui.cursor).map(|c| c.get(d)));
+            if self.compare {
+                crate::sheet::draw(d, ui, Cell::at(mode, ui.cursor).map(|c| c.get(d)));
+            } else {
+                crate::sheet::details(d, ui);
+            }
         } else {
             if self.forge {
                 ui.text(
@@ -738,12 +856,16 @@ impl Inventory {
             );
             return;
         }
-        let hint = if matches!(mode, Mode::Chest(_)) {
+        let hint = if mode == Mode::Bench && !d.rules.creative() && self.category == 0 {
+            ui.tr("可制作优先 · 材料合计背包和工作台周围 32 小格内的箱子", "Craftable first · Includes bag and chests within 32 tiles of the workbench")
+        } else if Cell::Trash.rect().contains(ui.cursor) {
+            ui.tr("拖入替换并销毁上一组 · 右键取回最近一组", "Drop to destroy the previous stack · Right-click to recover the last one")
+        } else if matches!(mode, Mode::Chest(_)) {
             ui.gesture(
-                "Shift＋右键快速存取整组  /  左键选中后可拆半",
-                "Shift+RMB to transfer a stack  /  Select to split",
-                "点按选中后可拆半  /  长按时另一指按住屏幕，整组存取",
-                "Tap to select and split  /  Hold a stack with a second finger down to transfer it",
+                "Alt＋左键锁定或解锁箱格 · 取空仍预留 · Shift＋右键滑动整组存取",
+                "Alt+click: reserve/release slot even when empty · Shift+RMB drag: move stacks",
+                "点锁定箱格，再点物品锁定或解锁 · 取空仍预留 · 双指长按整组存取",
+                "Lock slots: tap a stack to reserve or release · Two-finger hold: transfer",
             )
         } else {
             ui.gesture("右键拿整组或放一件 · 左键全放 · Shift＋右键穿戴", "RMB: pick stack / drop one · LMB: drop all · Shift+RMB: equip", "点按拿放整组 · 长按放一件 · 长按时另一指按住屏幕可穿戴", "Tap to move a stack · Hold to place one · Hold gear with a second finger down to equip")
@@ -845,8 +967,12 @@ fn transfer(d: &mut Island, src: Cell, dst: Cell, n: u32) -> u32 {
     if src == dst || n == 0 || a.n == 0 {
         return 0;
     }
+    if dst.reservation(d).is_some_and(|id| id != a.id)
+        || (b.n > 0 && src.reservation(d).is_some_and(|id| id != b.id)) {
+        return 0;
+    }
     let n = n.min(a.n);
-    let moved = if b.n == 0 || a.id == b.id && !crate::gear::unique(a.id) {
+    let moved = if b.n == 0 || a.id == b.id && items::stack_limit(a.id) > 1 {
         let moved = n.min(dst.limit(a.id).saturating_sub(b.n));
         if moved == 0 {
             return 0;
@@ -874,11 +1000,26 @@ fn transfer(d: &mut Island, src: Cell, dst: Cell, n: u32) -> u32 {
 pub struct Inventory {
     #[serde(skip)]
     search: Search,
+    // 只固定本地点击的配方，不缓存材料或可制作状态。
+    #[serde(skip)]
+    pinned_card: Option<(usize, Recipe)>,
+    #[serde(skip)]
+    machine_sweep: crate::industry::panel::Sweep,
+    #[serde(skip)]
+    chest_sweep: Option<(usize, Vec2, bool)>,
+    #[serde(skip)]
+    pub(crate) stone_editor: crate::travel::Editor,
+    #[serde(default)]
+    pub(crate) bench_at: Option<Vec2>,
     #[serde(default)]
     confirm_clear: bool,
+    #[serde(default)]
+    lock_mode: bool,
     category: usize,
     forge: bool,
     pub sheet: bool,
+    #[serde(default)]
+    compare: bool,
     target: Option<usize>,
     rune: Option<usize>,
     source: Option<(Cell, u32)>,
@@ -898,6 +1039,12 @@ fn tr(en: bool, zh: &'static str, english: &'static str) -> &'static str {
     if en { english } else { zh }
 }
 impl Inventory {
+    pub fn open_details(&mut self) {
+        self.sheet = true;
+        self.compare = false;
+        self.forge = false;
+        self.target = None;
+    }
     pub fn preview_search(&mut self, query: &str) {
         *self = Self {
             search: Search::new(query),
@@ -905,6 +1052,15 @@ impl Inventory {
         };
     }
     pub fn search_input(&mut self, d: &Island, mode: Mode, c: &mut Controls, guest: bool) {
+        if let Mode::Waystone(i) = mode { return self.stone_editor.input(d, i, c); }
+        if mode == Mode::Bench && !d.rules.creative() {
+            if self.category == 0 && self.search.input(SEARCH, c) {
+                self.page = 0;
+                self.pinned_card = None;
+            }
+            if guest { self.guest_bench(d, c); }
+            return;
+        }
         if mode != Mode::Bag || !d.rules.creative() || self.sheet {
             return;
         }
@@ -932,8 +1088,35 @@ impl Inventory {
             self.navigate(c, self.visible(d, Mode::Bag).len());
         }
     }
+    fn release_card(&mut self, c: &Controls) {
+        if let Some((slot, _)) = &self.pinned_card
+            && (c.wheel != 0. || *slot / ROWS != self.page || !row(*slot % ROWS).contains(c.pointer))
+        {
+            self.pinned_card = None;
+        }
+    }
+    fn guest_bench(&mut self, d: &Island, c: &mut Controls) {
+        self.release_card(c);
+        if c.pressed && let Some(i) = (0..7).find(|&i| filter_rect(i).contains(c.pointer)) {
+            self.category = i;
+            self.page = 0;
+        } else if c.pressed && let Some(i) = (0..ROWS).find(|&i| row(i).contains(c.pointer)) {
+            let list = self.visible(d, Mode::Bench);
+            let page = self.page.min(list.len().saturating_sub(1) / ROWS);
+            let slot = page * ROWS + i;
+            c.bench_recipe = list.get(slot).and_then(|selected| {
+                self.pinned_card = Some((slot, selected.clone()));
+                Mode::Bench.recipes().iter().position(|r| r == selected)
+            });
+            c.pressed = c.bench_recipe.is_some();
+            c.wheel = 0.;
+        } else if c.pressed || c.wheel != 0. {
+            self.navigate(c, self.visible(d, Mode::Bench).len());
+        }
+    }
     pub fn keep_catalog(&mut self, old: &mut Self) {
         self.search = std::mem::take(&mut old.search);
+        self.pinned_card = old.pinned_card.take();
         self.page = old.page;
         self.category = old.category;
     }
@@ -966,6 +1149,19 @@ impl Inventory {
             self.clear();
             return;
         }
+        // 销毁槽只保留最近一次投入的物品；投入新物品会覆盖旧物品。
+        if dst == Cell::Trash {
+            let mut stack = src.get(d);
+            let moved = if single { 1.min(n) } else { n.min(stack.n) };
+            if moved == 0 { self.clear(); return; }
+            stack.n = moved;
+            d.trash = Some(stack);
+            let mut left = src.get(d);
+            left.n = left.n.saturating_sub(moved);
+            src.set(d, left);
+            self.clear();
+            return;
+        }
         let moved = transfer(d, src, dst, if single { 1 } else { n });
         if moved == 0 {
             self.note(
@@ -991,8 +1187,20 @@ impl Inventory {
         }
         self.clear();
         let ok = match (src, mode) {
-            (Cell::Bag(_), Mode::Chest(k)) => items::put(&mut d.world.built[k].chest, s),
-            (Cell::Chest(..) | Cell::Gear(_), _) => items::put(&mut d.bag, s),
+            (Cell::Bag(_), Mode::Chest(k)) => chest::deposit(d, k, s),
+            (Cell::Bag(_), Mode::Furnace(k))=>{
+                // 快捷投料只合并同类、填充空位，避免把其他原料换回背包。
+                for merge in [true,false]{
+                    for i in 0..7{
+                        let dst=Cell::Furnace(k,i);
+                        let held=dst.get(d);
+                        if (if merge{held.n>0 && held.id==s.id}else{held.n==0})
+                            && transfer(d,src,dst,s.n)>0 && src.get(d).n==0{return;}
+                    }
+                }
+                false
+            }
+            (Cell::Trash | Cell::Chest(..) | Cell::Gear(_) | Cell::Furnace(..), _) => items::put(&mut d.bag, s),
             (Cell::Bag(_), _) => {
                 if let Some(i) = items::slot(s.id) {
                     // 从同一堆中穿戴一件，旧装备优先回背包；没有空位时整笔回滚。
@@ -1022,11 +1230,16 @@ impl Inventory {
         }
     }
     pub fn update(&mut self, d: &mut Island, mode: Mode, c: &Controls) -> bool {
+        if mode == Mode::Bench && !d.rules.creative() {
+            self.release_card(c);
+        } else {
+            self.pinned_card = None;
+        }
         if d.spirit {
             return true;
         }
         if let Mode::Machine(i) = mode {
-            return crate::industry::panel::update(d, i, c);
+            return self.machine_sweep.update(d, i, c);
         }
         if let Mode::Trade(i, n) = mode {
             return crate::village::update(d, c, i, n, &mut self.page);
@@ -1121,12 +1334,26 @@ impl Inventory {
             self.category = i;
             return false;
         }
-        if mode == Mode::Bag && c.pressed && forge_tab().contains(p) {
+        if mode == Mode::Bag && self.sheet && c.pressed && (COMPARE.contains(p) || forge_tab().contains(p)) {
             self.clear();
-            self.sheet = !self.sheet;
+            self.forge = false;
+            self.target = None;
+            self.rune = None;
+            if forge_tab().contains(p) { self.sheet = false; }
+            else { self.compare = !self.compare; }
             return false;
         }
-        if mode == Mode::Furnace && c.pressed && forge_tab().contains(p) {
+        if mode == Mode::Bag && c.pressed && forge_tab().contains(p) {
+            self.clear();
+            self.sheet = true;
+            self.compare = false;
+            return false;
+        }
+        if let Mode::Furnace(k) = mode && !self.forge && c.pressed && smelt::TAKE.contains(p) {
+            self.clear();smelt::collect(d,k);
+            return false;
+        }
+        if matches!(mode, Mode::Furnace(_)) && c.pressed && forge_tab().contains(p) {
             self.clear();
             self.forge = !self.forge;
             self.target = None;
@@ -1172,19 +1399,39 @@ impl Inventory {
         if let Some(i) = c.hot {
             d.selected = i.min(7)
         }
+        if let Mode::Chest(k) = mode && c.pressed {
+            if chest::LOCK.contains(p) {
+                self.clear();
+                self.lock_mode = !self.lock_mode;
+                return false;
+            }
+            if CHEST_SORT.contains(p) {
+                chest::sort(d, k);
+                self.clear();
+                return false;
+            }
+            if (c.alt || self.lock_mode) && let Some(Cell::Chest(_, i)) = Cell::at(mode, p) {
+                self.toggle_lock(d, k, i);
+                return false;
+            }
+        }
         // 快捷栏保留玩家指定的顺序，整理只移动完整栈，避免合并有独立词条的装备。
-        if c.pressed && SORT.contains(p) {
+        if !self.sheet && c.pressed && SORT.contains(p) {
             self.clear();
             d.bag[..56]
                 .sort_by_key(|s| (s.n == 0, creative_group(s.id), s.id, std::cmp::Reverse(s.n)));
             return false;
         }
+        if self.sweep_chest(d, mode, c) { return false; }
         let target = Cell::at(mode, p);
         if c.eat
             && self.source.is_none()
             && let Some(Cell::Bag(i)) = target
         {
-            crate::food::eat(d, i);
+            let before = d.bag[i];
+            if let Some(message) = crate::food::eat(d, i) {
+                self.note(&message, d.bag[i] != before);
+            }
             return false;
         }
         if self.dragging && !c.held {
@@ -1249,11 +1496,14 @@ impl Inventory {
                 return false;
             }
         }
-        if self.sheet {
+        if self.sheet || matches!(mode,Mode::Furnace(_)) {
             return false;
         }
         if (c.wheel != 0. && panel().contains(p)) || c.pressed {
-            let recipes = self.visible(d, mode);
+            // 访客只指定原表索引，房主重新校验配方与实时库存。
+            let recipes = if mode == Mode::Bench && !d.rules.creative() && c.bench_recipe.is_some() {
+                mode.recipes()
+            } else { self.visible(d, mode) };
             if !self.navigate(c, recipes.len())
                 && c.pressed
                 && let Some(i) = (0..ROWS).find(|&i| row(i).contains(p))
@@ -1262,11 +1512,39 @@ impl Inventory {
                         recipes.iter().find(|r| r.out == id)
                     }
                     Some(_) => None,
+                    None if mode == Mode::Bench && !d.rules.creative() && c.bench_recipe.is_some() => {
+                        c.bench_recipe.and_then(|id| recipes.get(id))
+                    }
                     None => recipes.get(self.page * ROWS + i),
                 }
             {
-                if creative::transaction(d, r).make(&mut d.bag) {
-                    self.note(&format!("+ {} × {}", items::name(r.out, d.en), r.n), true)
+                if mode == Mode::Bench && !d.rules.creative() && c.bench_recipe.is_none() {
+                    self.pinned_card = Some((self.page * ROWS + i, r.clone()));
+                }
+                // 结算后重新检查跨页、跨分类的依赖配方。
+                let stock = (mode == Mode::Bench && !d.rules.creative()).then(|| bench::Stock::new(d,self.bench_at));
+                let pending: Vec<_> = if d.rules.creative() {
+                    Vec::new()
+                } else {
+                    mode.recipes().into_iter().filter(|other| {
+                        other.cost.iter().any(|&(id, _)| id == r.out) && !stock.as_ref().map_or_else(|| other.can(&d.bag), |s| s.can(d,other))
+                    }).collect()
+                };
+                let made = if let Some(s) = &stock {
+                    s.craft(d, r)
+                } else {
+                    creative::transaction(d, r).make(&mut d.bag)
+                };
+                if made {
+                    let stock = stock.map(|_| bench::Stock::new(d,self.bench_at));
+                    let mut message = format!("+ {} × {}", items::name(r.out, d.en), r.n);
+                    let ready = pending.iter().filter(|other| stock.as_ref().map_or_else(|| other.can(&d.bag), |s| s.can(d,other)))
+                        .map(|other| items::name(other.out, d.en)).collect::<Vec<_>>();
+                    if !ready.is_empty() {
+                        message += tr(d.en, " · 现在可制作：", " · Now craftable: ");
+                        message += &ready.join(" / ");
+                    }
+                    self.note(&message, true)
                 } else if d.rules.creative() {
                     self.note(tr(d.en, "背包已满", "Bag full"), false);
                 } else {
@@ -1288,6 +1566,39 @@ impl Inventory {
 mod tests {
     use super::*;
     use crate::craft::Site;
+    #[test]
+    fn breaking_stone_enables_tools_without_reopening() {
+        for mode in [Mode::Bag, Mode::Bench] {
+            let mut d = Island::default();
+            d.bag.fill(Stack::default());
+            assert!(items::add(&mut d.bag, 1, 1));
+            assert!(items::add(&mut d.bag, 5, 2));
+            let mut inv = Inventory::default();
+            let list = inv.visible(&d, mode);
+            let i = list.iter().position(|r| r.out == 6).unwrap();
+            inv.page = i / ROWS;
+            inv.update(&mut d, mode, &click(row(i % ROWS).center()));
+            assert_eq!(items::count(&d.bag, 1), 0);
+            assert_eq!(items::count(&d.bag, 6), 3);
+            if mode == Mode::Bench {
+                assert!(inv.notice.as_ref().unwrap().0.contains(items::name(30, d.en)));
+                // 拆石后斧头可制作，但原卡片在鼠标移出前不能被替换。
+                let inside = row(i % ROWS).center() + vec2(100., 10.);
+                inv.update(&mut d, mode, &Controls { pointer: inside, ..Default::default() });
+                assert_eq!(inv.hovered(&d, mode, inside).unwrap().0.id, 6);
+                assert_eq!(inv.visible(&d, mode)[i].out, 6);
+                assert_eq!(inv.visible(&d, mode).iter().find(|r| r.out != 6).unwrap().out, 30);
+                let before = d.bag.clone();
+                inv.update(&mut d, mode, &click(inside));
+                assert_eq!(d.bag, before);
+                inv.update(&mut d, mode, &Controls { pointer: row(1).center(), ..Default::default() });
+                assert_eq!(inv.visible(&d,mode)[0].out,30);
+                inv.update(&mut d, mode, &click(row(0).center()));
+                assert_eq!(items::count(&d.bag, 30), 1);
+            }
+        }
+    }
+
     fn click(p: Vec2) -> Controls {
         Controls {
             pointer: p,
@@ -1427,19 +1738,26 @@ mod tests {
     }
     #[test]
     fn station_pages_and_hitboxes() {
-        for m in [Mode::Bag, Mode::Furnace] {
+        for m in [Mode::Bag, Mode::Furnace(0)] {
             assert!(m.recipes().iter().all(|r| items::tier(r.out) == 0))
         }
         let mut d = Island::default();
         let mut inv = Inventory::default();
-        inv.update(&mut d, Mode::Furnace, &click(next().center()));
-        assert_eq!(inv.page, 1);
-        let recipe = &Mode::Furnace.recipes()[ROWS];
-        for &(id, n) in &recipe.cost {
-            assert!(items::add(&mut d.bag, id, n))
+        assert!(d.world.construct(7, Vec2::ZERO, 0., true));
+        let mode=Mode::Furnace(0);
+        for i in 0..13{assert_eq!(Cell::at(mode,smelt::slot(i).center()),Some(Cell::Furnace(0,i)));}
+        for (idx,id,dst) in [(0,11,0),(1,10,6)]{
+            d.bag[idx]=Stack{id,n:1,..Default::default()};
+            assert_eq!(transfer(&mut d,Cell::Bag(idx),Cell::Furnace(0,7),1),0);
+            inv.update(&mut d,mode,&click(Cell::Bag(idx).rect().center()));
+            inv.update(&mut d,mode,&click(smelt::slot(dst).center()));
         }
-        inv.update(&mut d, Mode::Furnace, &click(row(0).center()));
-        assert_eq!(items::count(&d.bag, recipe.out), 1);
+        smelt::tick(&mut d);
+        d.time+=8.;
+        smelt::tick(&mut d);
+        assert_eq!(Cell::Furnace(0,7).get(&d).id,18);
+        inv.update(&mut d,mode,&click(smelt::TAKE.center()));
+        assert_eq!(items::count(&d.bag,18),1);
         for s in (0..64)
             .map(Cell::Bag)
             .chain((0..7).map(Cell::Gear))
@@ -1502,7 +1820,7 @@ fn creative_catalog_creates_valid_stacks_and_requires_no_costs() {
         ..Default::default()
     };
     let mut inv = Inventory::default();
-    for m in [Mode::Bag, Mode::Kitchen(0), Mode::Bench, Mode::Furnace] {
+    for m in [Mode::Bag, Mode::Kitchen(0), Mode::Bench, Mode::Furnace(0)] {
         let list = inv.visible(&d, m);
         if m == Mode::Bag {
             assert_eq!(list.len(), items::LIMIT - 5);

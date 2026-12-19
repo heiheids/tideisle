@@ -103,6 +103,53 @@ impl Wild {
         }
         if room.plan.theme.is_some() {
             super::swarm::populate(&mut self.animals, room, start);
+        } else {
+            // 仅普通遗迹：每个非首领守卫附近再安排两名普通怪，不动原首领和宝匣。
+            use crate::dungeon::{SIDE, TILE};
+            let end = self.animals.len();
+            let boss = self.animals[start..end]
+                .iter()
+                .find(|a| a.rank == 2)
+                .unwrap()
+                .p;
+            let mut cells: Vec<_> = room
+                .plan
+                .floor
+                .iter()
+                .enumerate()
+                .filter(|(_, floor)| **floor)
+                .map(|(i, _)| {
+                    room.offset + vec2((i % SIDE) as f32 + 0.5, (i / SIDE) as f32 + 0.5) * TILE
+                })
+                .filter(|&p| {
+                    p.distance(room.gate()) > 200.
+                        && p.distance(boss) > 220.
+                        && self.animals[start..end]
+                            .iter()
+                            .all(|a| a.p.distance(p) >= 48.)
+                })
+                .collect();
+            for i in start..end {
+                if self.animals[i].rank == 2 {
+                    continue;
+                }
+                for j in 0..2 {
+                    let mut a = self.animals[i].clone();
+                    let Some((k, _)) = cells
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, p)| p.distance_squared(a.p).to_bits())
+                    else {
+                        break;
+                    };
+                    a.p = cells.swap_remove(k);
+                    a.rank = 0;
+                    a.chief = None;
+                    a.next += 0.12 * (j + 1) as f32;
+                    a.hp = a.max_hp();
+                    self.animals.push(a);
+                }
+            }
         }
     }
 }
@@ -401,7 +448,7 @@ mod tests {
     #[test]
     fn shared_room_survives_save_and_resets_only_after_absence() {
         let (mut d, r) = expedition();
-        assert_eq!(d.wild.animals.len(), 8);
+        assert_eq!(d.wild.animals.len(), 22);
         let boss = d.wild.animals.iter_mut().find(|a| a.rank == 2).unwrap();
         let p = boss.p;
         boss.hp = 0.1;
@@ -425,10 +472,10 @@ mod tests {
         d.player = r.gate();
         d.time += 599.;
         tick(&mut d, 0.02);
-        assert_eq!(d.wild.animals.len(), 7);
+        assert_eq!(d.wild.animals.len(), 21);
         d.time += 600.;
         tick(&mut d, 0.02);
-        assert_eq!(d.wild.animals.len(), 8);
+        assert_eq!(d.wild.animals.len(), 22);
         assert_eq!(d.wild.animals.iter().filter(|a| a.rank == 2).count(), 1);
     }
     #[test]
@@ -460,7 +507,7 @@ mod tests {
         assert_eq!(d.player, next.gate());
         assert_eq!(d.others[0].player, next.gate());
         assert_eq!(d.others[1].player, r.isle.p);
-        assert_eq!(d.wild.animals.len(), 8);
+        assert_eq!(d.wild.animals.len(), 22);
         assert!(d.wild.animals.iter().all(|a| next.fits(a.p)));
         d.seat = 0;
         visit(&mut d);
@@ -495,7 +542,7 @@ mod tests {
                 .iter()
                 .filter(|a| region(a.p).is_some())
                 .count(),
-            8
+            22
         );
     }
 }

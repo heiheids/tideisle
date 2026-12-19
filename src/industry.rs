@@ -53,7 +53,7 @@ pub fn valid(w: &World) -> bool {
                 && tray::valid(u)
         })
 }
-pub use resources::{interact, sample};
+pub use resources::{cut_tree, has_tree, interact, sample};
 pub(crate) use resources::{resource_hints, rubber_preview, rubber_scale, rubber_trees};
 pub use site::*;
 pub mod panel;

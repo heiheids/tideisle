@@ -1,4 +1,5 @@
 //! 游戏菜单与新岛设置。这里只产生动作，不直接读写存档或操作网络。
+mod world_name;
 use crate::{
     input::Controls,
     rules::{ALL, Mode},
@@ -21,7 +22,8 @@ pub struct Pause {
     pub seed: String,
     pub error: bool,
     pub copied: bool,
-    pub(crate) seed_focused: bool,
+    seed_focused: bool,
+    name: world_name::WorldName,
 }
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -38,7 +40,7 @@ fn row(i: usize) -> Rect {
     Rect::new(435., 198. + i as f32 * 66., 410., 52.)
 }
 fn card(i: usize) -> Rect {
-    Rect::new(254. + 195. * i as f32, 225., 186., 65.)
+    Rect::new(254. + 195. * i as f32, 241., 186., 58.)
 }
 const ROLL: Rect = Rect::new(846., 406., 161., 55.);
 const COPY: Rect = Rect::new(792., 151., 109., 33.);
@@ -52,7 +54,11 @@ pub fn random() -> String {
         .unwrap_or_else(|_| macroquad::miniquad::date::now().to_bits().to_string())
 }
 impl Pause {
-    pub fn setup(&mut self) {
+    pub fn title(&self) -> &str {
+        self.name.title()
+    }
+    pub fn setup(&mut self, en: bool) {
+        self.name = world_name::WorldName::new(en);
         self.screen = Screen::Setup;
         self.seed_focused = false;
         self.seed = random();
@@ -113,6 +119,16 @@ impl Pause {
                 if hit(ROLL) {
                     self.seed = random();
                 }
+                if c.pressed {
+                    self.name.focus(hit(world_name::FIELD));
+                }
+                if is_key_pressed(KeyCode::Tab) {
+                    self.name.focus(!self.name.focused);
+                    self.seed_focused = !self.name.focused;
+                    if self.seed_focused {
+                        crate::panels::keyboard::refocus();
+                    }
+                }
                 if hit(FIELD) {
                     if !self.seed_focused || !crate::ui::touch_hints() {
                         self.seed.clear();
@@ -122,23 +138,36 @@ impl Pause {
                 } else if c.pressed {
                     self.seed_focused = false;
                 }
-                let active = !crate::ui::touch_hints() || self.seed_focused;
-                if active && is_key_pressed(KeyCode::Backspace) {
-                    self.seed.pop();
-                }
-                while let Some(ch) = get_char_pressed() {
-                    if active && ch.is_ascii_digit() && self.seed.len() < 20 {
-                        self.seed.push(ch)
+                if self.name.focused {
+                    if self.name.input() {
+                        return Stay;
+                    }
+                } else {
+                    let active = !crate::ui::touch_hints() || self.seed_focused;
+                    if active && is_key_pressed(KeyCode::Backspace) {
+                        self.seed.pop();
+                    }
+                    while let Some(ch) = get_char_pressed() {
+                        if active && ch.is_ascii_digit() && self.seed.len() < 20 {
+                            self.seed.push(ch)
+                        }
+                    }
+                    if is_key_down(KeyCode::LeftControl)
+                        && is_key_pressed(KeyCode::V)
+                        && let Some(v) = macroquad::miniquad::window::clipboard_get()
+                        && v.trim().parse::<u64>().is_ok()
+                    {
+                        self.seed = v.trim().into();
                     }
                 }
-                if is_key_down(KeyCode::LeftControl)
-                    && is_key_pressed(KeyCode::V)
-                    && let Some(v) = macroquad::miniquad::window::clipboard_get()
-                    && v.trim().parse::<u64>().is_ok()
+                if hit(START) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter)
                 {
-                    self.seed = v.trim().into();
-                }
-                if hit(START) || is_key_pressed(KeyCode::Enter) {
+                    if self.title().is_empty() {
+                        self.name.missing = true;
+                        self.seed_focused = false;
+                        self.name.focus(true);
+                        return Stay;
+                    }
                     if self.seed.is_empty() {
                         self.seed = random()
                     }
@@ -151,18 +180,25 @@ impl Pause {
         }
         Stay
     }
-    pub fn draw(&self, d: &Island, u: &Ui) {
+    pub fn draw(&self, d: &Island, u: &Ui, online: bool) {
         crate::viewport::veil(Color::new(0.01, 0.07, 0.12, 0.67));
         let title = |s: &str| u.text(s, vec2(640., 126.), 32, GOLD, 675.);
         if self.screen == Screen::Setup {
-            u.boxy(Rect::new(215., 78., 850., 546.), INK);
-            title(u.tr("新岛 · 世界设定", "New island"));
+            u.boxy(Rect::new(215., 52., 850., 572.), INK);
+            u.text(
+                u.tr("新岛 · 世界设定", "New island"),
+                vec2(640., 94.),
+                30,
+                GOLD,
+                675.,
+            );
+            self.name.draw(u);
             u.text(
                 u.tr(
                     "建档后模式固定，所有角色共享",
                     "Permanent rules for every character on this island",
                 ),
-                vec2(640., 178.),
+                vec2(640., 216.),
                 18,
                 MINT,
                 680.,
@@ -212,7 +248,7 @@ impl Pause {
             }
             u.boxy(
                 FIELD,
-                if self.seed_focused && crate::ui::touch_hints() {
+                if self.seed_focused {
                     0x327969
                 } else {
                     0x265764
@@ -222,7 +258,15 @@ impl Pause {
             u.button(ROLL, u.tr("随机", "Random"), false);
             u.button(BACK, u.tr("返回", "Back"), false);
             u.button(START, u.tr("创建并进入", "Create and play"), true);
-            if !self.seed.is_empty() && self.seed.parse::<u64>().is_err() {
+            if self.name.missing {
+                u.text(
+                    u.tr("存档名称不能为空", "Save name required"),
+                    vec2(640., 485.),
+                    17,
+                    GOLD,
+                    480.,
+                );
+            } else if !self.seed.is_empty() && self.seed.parse::<u64>().is_err() {
                 u.text(
                     u.tr("种子超出范围", "Seed out of range"),
                     vec2(640., 485.),
@@ -234,7 +278,11 @@ impl Pause {
         } else {
             u.boxy(Rect::new(342., 78., 596., 568.), INK);
             if self.screen == Screen::Menu {
-                title(u.tr("游戏菜单", "Game menu"));
+                title(if d.slot_title().is_empty() {
+                    u.tr("游戏菜单", "Game menu")
+                } else {
+                    d.slot_title()
+                });
                 u.text(
                     &format!(
                         "{}    ·    {}  {}",
@@ -278,7 +326,7 @@ impl Pause {
                     ("继续游戏", "Resume"),
                     ("设置", "Settings"),
                     ("帮助", "Help"),
-                    ("联机设置", "LAN settings"),
+                    ("开放局域网游戏", "Open to LAN"),
                     ("存档", "Saves"),
                     ("退出游戏", "Save and quit"),
                 ]
@@ -287,6 +335,7 @@ impl Pause {
                 {
                     if !d.spirit || !matches!(i, 1..=3) {
                         let label = match (d.spirit, i) {
+                            (false, 3) if online => u.tr("管理联机房间", "Manage room"),
                             (true, 0) => u.tr("继续观看", "Watch"),
                             (true, 4) => u.tr("返回存档列表", "Back to saves"),
                             (true, 5) => u.tr("退出游戏", "Quit"),

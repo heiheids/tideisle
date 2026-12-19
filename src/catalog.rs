@@ -118,15 +118,15 @@ fn source(id: usize, en: bool) -> String {
     match id {
         285 => {
             return [
-                "铲子 Shift＋右键挖大坑，或合并 4 小堆泥土",
-                "Shift+RMB with shovel or combine 4 soil piles",
+                "持铲右键挖内陆得 1 份，Shift＋右键得 4 份",
+                "Shovel inland: RMB for 1, Shift+RMB for 4",
             ][e]
                 .into();
         }
         367 => {
             return [
-                "铲子挖小坑或拆分泥土块 · 填平后次日长草",
-                "RMB with shovel or split a soil block",
+                "铲子左键挖集水坑或拆分泥土块 · 填平后次日长草",
+                "LMB with shovel or split a soil block",
             ][e]
                 .into();
         }
@@ -186,7 +186,7 @@ fn source(id: usize, en: bool) -> String {
             "用镐开采普通岩石，出生岛及多数外岛都有",
             "Mine rocks on the home island and most other islands",
         ],
-        2 => ["用铲子挖沙堆", "Shovel sand heaps"],
+        2 => ["铲挖沙堆或沙滩，右键挖 1 份，Shift＋右键挖 4 份", "Shovel sand heaps or beaches: RMB for 1, Shift+RMB for 4"],
         ind::SHAFT => [
             "铁匠：合金锭×30，成功率 30%",
             "Smith: 30 alloy bars, 30% chance",
@@ -226,7 +226,8 @@ fn source(id: usize, en: bool) -> String {
             "靠近地面资源或浆果丛拾取",
             "Gather loose materials or berries",
         ],
-        10..=17 => {
+        10 => ["煤矿 · 需要镐 Lv.1 · 每次 5–10 份", "Coal vein · Lv.1 pick · 5–10 per harvest"],
+        11..=17 => {
             return format!(
                 "{} Lv.{}",
                 ["矿脉 · 需要镐", "Ore vein · pick"][e],
@@ -453,10 +454,11 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
         ],
         339..=345 => ["可制成填海方块或地板", "Craft fill blocks or floors"],
         0 => ["建造木屋、地板和木筏", "Build floors, cottages and rafts"],
+        crate::items::CANTEEN => ["可饮用五次，手持右键点击淡水装满","Five drinks. Hold it and right-click fresh water to refill"],
         1 => ["石墙、熔炉与填海材料", "Walls, furnaces and reclamation"],
         2 => [
-            "搭配泥土制沙土，搭配石块制沙砾填海方块",
-            "Mix with soil for sandy soil or stone for gravel fill",
+            "Alt＋右键回填一小格，加泥土制沙土，加石块制沙砾",
+            "Alt+RMB to refill one cell; mix with soil or stone for fill",
         ],
         3 | 102..=221 => [
             "篝火烤鱼可提升幸运，也可加工皮革",
@@ -585,8 +587,8 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
             );
         }
         285 => [
-            "工作台制泥土填海方块，也可制沙土或炭窑",
-            "Craft soil fill, sandy soil or a charcoal kiln",
+            "Alt＋右键回填一小格，也可制填海方块、沙土或炭窑",
+            "Alt+RMB to refill one cell; craft fill, sandy soil or a kiln",
         ],
         63 | 286 | 368 => [
             "填一大格或随身拆成 4 小堆，铲子右键回收",

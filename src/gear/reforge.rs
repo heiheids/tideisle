@@ -21,7 +21,56 @@ pub fn price(s: Stack) -> Option<(usize, u32)> {
     Some((material, u32::from(s.reforges) + 1))
 }
 
-/// 所有拒绝路径都在扣料前；耗材与目标的 ID 不相交，扣料不会移动目标。
+/// 可制造装备读取真实配方，限定掉落品按材质折算。
+fn materials(id: usize) -> Option<Vec<(usize, u32)>> {
+    if let Some(r) = items::recipes(1).into_iter().find(|r| r.out == id) {
+        return Some(r.cost);
+    }
+    let material = match id {
+        27..=29 => (17, 4),
+        238..=241 | 275..=278 => (17, 8),
+        360 => (19, 8),
+        361 => (20, 8),
+        362 => (21, 10),
+        363 => (24, 10),
+        364 => (23, 12),
+        365 => (17, 12),
+        _ => return None,
+    };
+    Some(vec![material])
+}
+
+pub fn salvage(bag: &mut [Stack], slot: usize) -> Option<u32> {
+    salvage_at(bag, slot, rand::gen_range(0, 31))
+}
+fn salvage_at(bag: &mut [Stack], slot: usize, rate: u32) -> Option<u32> {
+    let s = *bag.get(slot)?;
+    if s.n != 1 || !equipment(s.id) || !valid(s) || rate > 30 {
+        return None;
+    }
+    let costs = materials(s.id)?;
+    let total: u32 = costs.iter().map(|&(_, n)| n).sum();
+    let mut n = total * rate / 100;
+    // 不足四份的小配方以相应概率返还一份，否则永远无法拆出原料。
+    if total < 4 && rand::gen_range(0, 100) < total * rate {
+        n = 1;
+    }
+    let mut next = bag.to_vec();
+    next[slot] = Stack::default();
+    let mut pool: Vec<_> = costs
+        .into_iter()
+        .flat_map(|(id, count)| std::iter::repeat_n(id, count as usize))
+        .collect();
+    for _ in 0..n {
+        let id = pool.swap_remove(rand::gen_range(0, pool.len()));
+        if !items::add(&mut next, id, 1) {
+            return None;
+        }
+    }
+    bag.copy_from_slice(&next);
+    Some(n)
+}
+
 pub fn reforge(bag: &mut [Stack], slot: usize, free: bool) -> bool {
     let Some(&s) = bag.get(slot) else {
         return false;
@@ -85,6 +134,42 @@ mod tests {
             assert_eq!(bag, before);
             let json = serde_json::to_string(&bag).unwrap();
             assert_eq!(serde_json::from_str::<[Stack; 3]>(&json).unwrap(), bag);
+        }
+    }
+
+    #[test]
+    fn salvage_all_equipment_uses_actual_inputs_and_never_duplicates() {
+        for id in (0..items::LIMIT).filter(|&id| equipment(id)) {
+            let costs = materials(id).unwrap();
+            let total: u32 = costs.iter().map(|&(_, n)| n).sum();
+            for rate in [0, 15, 30] {
+                let mut bag = [Stack::default(); 8];
+                bag[0] = Stack {
+                    id,
+                    n: 1,
+                    ..Default::default()
+                };
+                let n = salvage_at(&mut bag, 0, rate).unwrap();
+                assert_eq!(items::count(&bag, id), 0);
+                assert_eq!(bag.iter().map(|s| s.n).sum::<u32>(), n);
+                assert!(n <= (total * rate).div_ceil(100));
+                for s in bag.iter().filter(|s| s.n > 0) {
+                    assert!(costs.iter().any(|&(k, max)| k == s.id && s.n <= max));
+                }
+            }
+        }
+    }
+    #[test]
+    fn salvage_rejects_stacks_and_non_equipment_without_mutation() {
+        for (id, n) in [(222, 2), (5, 1), (274, 1), (items::CANTEEN, 1)] {
+            let mut bag = [Stack {
+                id,
+                n,
+                ..Default::default()
+            }];
+            let before = bag;
+            assert!(salvage(&mut bag, 0).is_none());
+            assert_eq!(bag, before);
         }
     }
 

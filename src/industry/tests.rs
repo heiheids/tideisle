@@ -160,6 +160,18 @@ fn smelter_pauses_on_broken_wire_and_full_output() {
     assert!(valid(&d.world));
 }
 #[test]
+fn coal_miner_yields_five_to_ten_per_batch() {
+    let mut d = line(MINER);
+    d.world.nodes = vec![crate::world::Node { p: vec2(180., 180.), kind: 10, cooldown: 0. }];
+    d.world.factory.units[3].recipe = production::recipes(MINER).iter().position(|r| r.out == 10).unwrap();
+    for _ in 0..8 {
+        let before = count(&d.world.factory.units[3].output, 10);
+        for _ in 0..50 { production::step(&mut d); }
+        let mined = count(&d.world.factory.units[3].output, 10) - before;
+        assert!((5..=10).contains(&mined));
+    }
+}
+#[test]
 fn mine_to_belt_to_smelter_runs_on_local_vein() {
     let mut d = line(MINER);
     d.world.nodes = vec![crate::world::Node {

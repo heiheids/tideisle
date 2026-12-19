@@ -480,6 +480,62 @@ fn light_gestures_and_middle_click_use_the_actual_world() {
     assert_eq!(g.data.world.factory.units.len(), 1);
 }
 #[test]
+fn shovel_and_raw_backfill_use_one_material_per_quarter() {
+    for large in [false, true] {
+        let mut g = Game::default();
+        g.data.rules = Mode::Survival;
+        g.data.world.nodes.clear();
+        g.data.world.built.clear();
+        g.data.world.fires.clear();
+        let p = if large { vec2(260., -60.) } else { vec2(240., -40.) };
+        g.data.player = p - Vec2::X * 80.;
+        hand(&mut g, 32);
+        g.update(&Controls {
+            right: true, shift: large, pointer: p + g.origin(), ..Default::default()
+        }, 0.02);
+        assert_eq!(g.data.world.digs, vec![p]);
+        assert_eq!(items::count(&g.data.bag, 285), if large { 4 } else { 1 });
+        let cells = if large {
+            vec![p + vec2(-20., -20.), p + vec2(20., -20.), p + vec2(-20., 20.), p + vec2(20., 20.)]
+        } else {
+            vec![p]
+        };
+        for (i, &cell) in cells.iter().enumerate() {
+            hand(&mut g, if i % 2 == 0 { 2 } else { 285 });
+            let id = g.placing().unwrap();
+            let pointer = cell + g.origin();
+            assert!(g.preview_site(id, pointer).1);
+            let click = Controls { right: true, alt: true, pointer: pointer, ..Default::default() };
+            g.update(&click, 0.02);
+            assert!(g.hand().is_none());
+            assert!(g.data.world.valid_digs());
+            assert!(g.data.world.walkable(cell));
+            assert_eq!(g.data.world.digs.len(), cells.len() - i - 1);
+            hand(&mut g, 2);
+            assert!(!g.preview_site(id, pointer).1);
+            g.update(&click, 0.02);
+            assert_eq!(g.hand(), Some(2));
+        }
+    }
+}
+
+#[test]
+fn fill_under_surface_buildings_preserves_both_layers() {
+    let mut w = world::World::new();
+    let p = vec2(260., -60.);
+    w.nodes.clear();
+    w.built.clear();
+    w.digs.push(p);
+    assert!(w.construct(0, p, 0., true));
+    assert!(w.free_site(11, p));
+    assert!(w.place(11, p, 0.));
+    assert_eq!(w.built[0].id, 0);
+    assert_eq!(w.built[0].p, p);
+    assert!(!w.place(11, p, 0.));
+    assert!(!w.free_site(11, p));
+}
+
+#[test]
 fn both_small_pits_take_one_pile_and_green_at_next_midnight() {
     let mut g = Game::default();
     g.data.world.nodes.clear();

@@ -13,6 +13,7 @@ pub enum Cue {
     Rock,
     Sand,
     Pickup,
+    Eat,
     Build,
     Fire,
     Fish,
@@ -25,7 +26,7 @@ pub enum Cue {
     Break,
 }
 
-const CUES: [Cue; 17] = [
+const CUES: [Cue; 18] = [
     Cue::Tap,
     Cue::Step,
     Cue::Paddle,
@@ -33,6 +34,7 @@ const CUES: [Cue; 17] = [
     Cue::Rock,
     Cue::Sand,
     Cue::Pickup,
+    Cue::Eat,
     Cue::Build,
     Cue::Fire,
     Cue::Fish,
@@ -236,6 +238,13 @@ fn synthesize(cue: Cue) -> Vec<u8> {
             s.rustle(88, 178, 0.38, 0.16);
         }
         Cue::Pickup => s.chime(&[784., 1046.5], 63),
+        Cue::Eat => {
+            for at in [0, 138] {
+                s.rustle(at, 65, 0.58, 0.22);
+                s.rustle(at + 28, 84, 0.21, 0.18);
+                s.tone(at + 8, 95, 245., 108., 0.15);
+            }
+        }
         Cue::Build => {
             s.tone(0, 161, 175., 74., 0.28);
             s.rustle(13, 230, 0.21, 0.26);

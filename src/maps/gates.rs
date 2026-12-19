@@ -75,6 +75,9 @@ pub(super) fn layout(v: Projection, d: &Island) -> Vec<Badge> {
     badges
 }
 
+pub(crate) fn is_button(p: Vec2) -> bool {
+    crate::maps::route::STOP.contains(p) || [1,2,3].into_iter().any(|k| crate::maps::offshore::button(k).contains(p))
+}
 pub(super) fn hit(badges: &[Badge], cursor: Vec2) -> Option<Isle> {
     badges
         .iter()

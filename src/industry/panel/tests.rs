@@ -38,6 +38,40 @@ fn all_200_slots_hit_their_own_cell_and_preserve_affixes() {
 }
 
 #[test]
+fn sweep_crosses_skipped_cells_without_reversing() {
+    let mut d = Island::default();
+    d.world.factory.units.push(Unit::new(CONTAINER, Vec2::ZERO));
+    let mut sweep = Sweep::default();
+    for i in 0..8 {
+        d.bag[i] = Stack {
+            id: i,
+            n: 7,
+            ..Default::default()
+        };
+    }
+    let mut c = Controls {
+        shift: true,
+        right: true,
+        right_held: true,
+        pointer: Grid::Bag.cell(0).center(),
+        ..Default::default()
+    };
+    sweep.update(&mut d, 0, &c);
+    assert_eq!(d.bag[0].n, 0);
+    c.right = false;
+    c.pointer = Grid::Cargo.cell(0).center();
+    sweep.update(&mut d, 0, &c);
+    assert!(d.bag.iter().all(|s| s.n == 0));
+    for i in 0..8 {
+        assert_eq!(items::count(&d.world.factory.units[0].input, i), 7);
+    }
+    sweep.update(&mut d, 0, &Controls::default());
+    c.right = true;
+    sweep.update(&mut d, 0, &c);
+    assert_eq!(items::count(&d.bag, 0), 7);
+}
+
+#[test]
 fn full_inventory_rolls_back_and_single_right_click_succeeds() {
     let mut d = Island::default();
     let mut m = Unit::new(KILN, Vec2::ZERO);

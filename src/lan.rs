@@ -30,22 +30,22 @@ struct Guest {
 #[derive(Default)]
 pub struct Lan {
     room: Option<Room>,
+    host_ip: Option<Ipv4Addr>,
     guest: Option<Guest>,
     pub open: bool,
-    limit_offset: usize,
-    addr: String,
-    password: String,
-    editing_password: bool,
-    focused: bool,
-    error: String,
+}
+// 只询问系统路由会选用的本机网卡，不发送数据包。多网卡环境仍可在网络设置中核对。
+fn local_address() -> Option<Ipv4Addr> {
+    let sock = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    sock.connect((Ipv4Addr::new(192, 168, 1, 1), PORT)).ok()?;
+    match sock.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if room::local(ip) && !ip.is_loopback() => Some(ip),
+        _ => None,
+    }
 }
 pub fn tab() -> Rect {
     Rect::new(542., 16. + crate::viewport::bounds().y, 206., 42.)
 }
-const ADDRESS: Rect = Rect::new(326., 289., 300., 58.);
-const PASSWORD: Rect = Rect::new(653., 289., 300., 58.);
-const LESS: Rect = Rect::new(524., 473., 51., 32.);
-const MORE: Rect = Rect::new(706., 473., 51., 32.);
 const HOST: Rect = Rect::new(326., 404., 300., 56.);
 const JOIN: Rect = Rect::new(653., 404., 300., 56.);
 const EXIT: Rect = Rect::new(768., 510., 185., 44.);
@@ -81,8 +81,6 @@ impl Lan {
     }
     pub fn leave(&mut self, g: &mut Game, inv: &mut Inventory) {
         self.room = None;
-        self.focused = false;
-        self.password.clear();
         if let Some(guest) = self.guest.take() {
             *g = *guest.backup;
             g.dirty = true;
@@ -94,16 +92,9 @@ impl Lan {
         }
         self.open = false;
     }
+    // 这里只处理已开放的房间、加入审批和断开。开房表单统一由 profiles 绘制。
     pub fn menu(&mut self, g: &mut Game, inv: &mut Inventory, c: &Controls) {
         let hit = |r: Rect| c.pressed && r.contains(c.pointer);
-        if c.back || c.right || is_key_pressed(KeyCode::Enter) {
-            self.focused = false;
-        } else if c.pressed {
-            self.focused = hit(ADDRESS) || hit(PASSWORD);
-            if self.focused {
-                crate::panels::keyboard::refocus();
-            }
-        }
         if hit(EXIT) && self.active() {
             self.leave(g, inv);
             return;
@@ -119,122 +110,88 @@ impl Lan {
             if r.request().is_some() && (hit(HOST) || hit(JOIN)) {
                 r.decide(&mut g.data, hit(HOST));
             }
-            return;
         }
-        if self.visiting() {
-            return;
+    }
+    // 首页和游戏内入口共用同一套握手与退出恢复流程。
+    pub fn host(&mut self, password: &str, limit: usize) -> Result<(), String> {
+        if !room::password_ok(password) {
+            return Err("密码需 6–32 位 / Password: 6–32 characters".into());
         }
-        if hit(LESS) {
-            self.limit_offset = (self.limit_offset + 1).min(6);
-        }
-        if hit(MORE) {
-            self.limit_offset = self.limit_offset.saturating_sub(1);
-        }
-        if (hit(HOST) || hit(JOIN)) && !room::password_ok(&self.password) {
-            self.editing_password = true;
-            self.focused = true;
-            self.error = "请设定或输入 6–32 位房间密码 / Room password required".into();
-            return;
-        }
-        if hit(ADDRESS) {
-            self.editing_password = false;
-        }
-        if hit(PASSWORD) {
-            self.editing_password = true;
-        }
-        if is_key_pressed(KeyCode::Tab) {
-            self.editing_password = !self.editing_password;
-        }
-        let active = self.focused || !crate::ui::touch_hints();
-        while let Some(ch) = get_char_pressed() {
-            if !active {
-                continue;
-            }
-            if self.editing_password {
-                if self.password.len() < 32 && ch.is_ascii_graphic() {
-                    self.password.push(ch);
+        let mut r = Room::bind(([0, 0, 0, 0], PORT).into(), password)
+            .map_err(|_| "端口不可用 / Port busy")?;
+        r.limit = limit.clamp(2, room::CAPACITY);
+        self.host_ip = local_address();
+        self.room = Some(r);
+        Ok(())
+    }
+    pub fn copy_address(&self, g: &mut Game, cue: Cue) {
+        use macroquad::miniquad::window::{clipboard_get, clipboard_set};
+        let (zh, en) = match self.host_ip {
+            Some(ip) => {
+                let address = format!("{ip}:{PORT}");
+                clipboard_set(&address);
+                if clipboard_get().as_deref() == Some(address.as_str()) {
+                    ("地址已复制到剪贴板", "Address copied to clipboard")
+                } else {
+                    ("复制失败，请查看房间地址", "Copy failed. Check the room address")
                 }
-                continue;
             }
-            if self.addr.len() < 15 && (ch.is_ascii_digit() || ch == '.') {
-                self.addr.push(ch);
-            }
+            None => ("未获取到本机局域网地址", "LAN address unavailable"),
+        };
+        g.say(if g.data.en { en } else { zh }, cue);
+    }
+    pub fn join(
+        &mut self,
+        g: &mut Game,
+        addr: &str,
+        password: String,
+        profile: &crate::profiles::Profile,
+    ) -> Result<(), String> {
+        if !room::password_ok(&password) {
+            return Err("密码需 6–32 位 / Password: 6–32 characters".into());
         }
-        if active && is_key_pressed(KeyCode::Backspace) {
-            if self.editing_password {
-                self.password.pop();
-            } else {
-                self.addr.pop();
-            }
+        let ip = addr
+            .trim()
+            .strip_suffix(&format!(":{PORT}"))
+            .unwrap_or(addr.trim())
+            .parse::<Ipv4Addr>()
+            .map_err(|_| "请输入房主局域网 IPv4 / Enter host IPv4")?;
+        if !room::local(ip) {
+            return Err("仅限局域网 / LAN only".into());
         }
-        if is_key_down(KeyCode::LeftControl)
-            && is_key_pressed(KeyCode::V)
-            && let Some(s) = macroquad::miniquad::window::clipboard_get()
-        {
-            if self.editing_password {
-                if room::password_ok(s.trim()) {
-                    self.password = s.trim().into();
-                }
-            } else if s.trim().parse::<Ipv4Addr>().is_ok() {
-                self.addr = s.trim().into();
-            }
-        }
-        if hit(HOST) {
-            match Room::bind(([0, 0, 0, 0], PORT).into(), &self.password) {
-                Ok(mut r) => {
-                    r.limit = room::CAPACITY - self.limit_offset;
-                    self.room = Some(r);
-                    self.password.clear();
-                    self.error.clear();
-                }
-                Err(_) => self.error = "端口不可用 / Port busy".into(),
-            }
-        }
-        if hit(JOIN) {
-            let Ok(ip) = self.addr.parse::<Ipv4Addr>() else {
-                self.error = "输入房主的局域网 IPv4 / Enter host IPv4".into();
-                return;
-            };
-            if !room::local(ip) {
-                self.error = "仅限局域网 / LAN only".into();
-                return;
-            }
-            let connect = || -> io::Result<Wire> {
-                let w = Wire::new(TcpStream::connect_timeout(
-                    &(ip, PORT).into(),
-                    Duration::from_millis(1200),
-                )?)?;
+        let connect = || -> io::Result<Wire> {
+            let w = Wire::new(TcpStream::connect_timeout(
+                &(ip, PORT).into(),
+                Duration::from_millis(1200),
+            )?)?;
 
-                Ok(w)
-            };
-            match connect() {
-                Ok(wire) => {
-                    let mut backup = Box::new(Game::default());
-                    std::mem::swap(&mut *backup, g);
-                    let hello = Hello {
-                        proof: [0; 32],
-                        version: wire::VERSION,
-                        name: backup.data.name.chars().take(12).collect(),
-                        character: backup.data.character,
-                    };
-                    self.guest = Some(Guest {
-                        limit: room::CAPACITY,
-                        handshake: Some((hello, std::mem::take(&mut self.password))),
-                        wire,
-                        backup,
-                        members: vec![],
-                        seat: 0,
-                        wait: Some(Instant::now()),
-                        send_in: 0.,
-                        last: Default::default(),
-                        chat: None,
-                        pin: None,
-                    });
-                    self.error.clear();
-                }
-                Err(_) => self.error = "连接失败，请检查地址和房间 / Cannot connect".into(),
-            }
-        }
+            Ok(w)
+        };
+        let wire = connect().map_err(|_| "连接失败，请检查地址和房间 / Cannot connect")?;
+        let mut backup = Box::new(Game::default());
+        std::mem::swap(&mut *backup, g);
+        let hello = Hello {
+            proof: [0; 32],
+            version: wire::VERSION,
+            name: profile.name.clone(),
+            character: profile.character,
+            profile: profile.id,
+        };
+        self.guest = Some(Guest {
+            limit: room::CAPACITY,
+            handshake: Some((hello, password)),
+            wire,
+            backup,
+            members: vec![],
+            seat: 0,
+            wait: Some(Instant::now()),
+            send_in: 0.,
+            last: Default::default(),
+            chat: None,
+            pin: None,
+        });
+        self.open = true;
+        Ok(())
     }
     pub fn step(
         &mut self,
@@ -322,20 +279,21 @@ impl Lan {
             );
         }
     }
-    pub fn draw(&self, u: &Ui) {
+    pub fn draw(&self, u: &Ui, world_title: &str) {
         crate::viewport::veil(Color::new(0., 0., 0., 0.56));
         u.boxy(Rect::new(262., 112., 756., 485.), INK);
         let (players, _) = self.players();
         u.text(
             &format!(
                 "{}    {} / {}",
-                u.tr("局域网航行", "LAN co-op"),
+                if world_title.is_empty() {
+                    u.tr("局域网航行", "LAN co-op")
+                } else {
+                    world_title
+                },
                 players.len().max(1),
                 self.room.as_ref().map_or_else(
-                    || self
-                        .guest
-                        .as_ref()
-                        .map_or(room::CAPACITY - self.limit_offset, |g| g.limit),
+                    || self.guest.as_ref().map_or(room::CAPACITY, |g| g.limit),
                     |r| r.limit
                 )
             ),
@@ -379,16 +337,17 @@ impl Lan {
                         GOLD,
                         686.,
                     );
-                    u.text(
-                        u.tr(
-                            "在 Windows 网络属性中查看 IPv4 · TCP 38645",
-                            "Windows network properties · IPv4 · TCP 38645",
-                        ),
-                        vec2(640., 400.),
-                        18,
-                        PAPER,
-                        680.,
+                    let address = self.host_ip.map_or_else(
+                        || {
+                            u.tr(
+                                "请在本机网络设置中查看 IPv4 · TCP 38645",
+                                "Check IPv4 in your network settings · TCP 38645",
+                            )
+                            .to_owned()
+                        },
+                        |ip| format!("{}  {ip}:{PORT}", u.tr("局域网地址", "LAN address")),
                     );
+                    u.text(&address, vec2(640., 400.), 18, PAPER, 680.);
                 }
             } else {
                 u.text(
@@ -406,83 +365,6 @@ impl Lan {
                     680.,
                 );
             }
-        } else {
-            u.text(
-                u.tr(
-                    "仅与可信队友联机 · 开放房间后世界不再暂停",
-                    "Trusted LAN only · world continues while menus are open",
-                ),
-                vec2(640., 218.),
-                18,
-                MINT,
-                680.,
-            );
-            u.text(
-                u.tr(
-                    "加入时使用当前昵称，新访客从空背包起步，同名访客沿用原角色",
-                    "Guest progress follows your name on the host island",
-                ),
-                vec2(640., 255.),
-                17,
-                PAPER,
-                668.,
-            );
-            if self.focused {
-                crate::panels::keyboard::request();
-            }
-            let field = |on| {
-                if on && (self.focused || !crate::ui::touch_hints()) {
-                    0x327969
-                } else {
-                    0x255568
-                }
-            };
-            u.boxy(ADDRESS, field(!self.editing_password));
-            u.boxy(PASSWORD, field(self.editing_password));
-            let mask = "*".repeat(self.password.len());
-            u.text(
-                if mask.is_empty() {
-                    u.tr("房间密码 · 6–32 位", "Password · 6–32 chars")
-                } else {
-                    &mask
-                },
-                vec2(803., 318.),
-                19,
-                PAPER,
-                274.,
-            );
-            u.text(
-                if self.addr.is_empty() {
-                    u.gesture(
-                        "输入或粘贴房主 IPv4",
-                        "Type or paste host IPv4",
-                        "点按输入房主 IPv4",
-                        "Tap to enter host IPv4",
-                    )
-                } else {
-                    &self.addr
-                },
-                vec2(476., 318.),
-                19,
-                PAPER,
-                274.,
-            );
-            u.text(&self.error, vec2(640., 373.), 17, 0xff9e83, 660.);
-            u.button(HOST, u.tr("开放本岛", "Host island"), true);
-            u.button(JOIN, u.tr("加入房间", "Join"), false);
-            u.button(LESS, "−", false);
-            u.button(MORE, "+", false);
-            u.text(
-                &format!(
-                    "{} {}",
-                    u.tr("人数上限", "Limit"),
-                    room::CAPACITY - self.limit_offset
-                ),
-                vec2(640., 489.),
-                16,
-                MINT,
-                127.,
-            );
         }
     }
 }
@@ -513,6 +395,7 @@ impl Guest {
                 || self.chat.is_some()
                 || self.pin.is_some()
                 || c.teleport.is_some()
+                || c.waystone_name.is_some()
                 || c.pressed
                 || c.right
                 || c.back
@@ -573,11 +456,16 @@ impl Guest {
             self.seat = seat;
             // seat 不写入存档，访客从快照外层恢复，以辨认本人的出手动画。
             next.data.seat = seat;
-            if next.mode == Some(crate::inventory::Mode::Bag)
-                && next.mode == g.mode
-                && next.data.rules.creative()
+            if next.mode == g.mode
+                && ((next.mode == Some(crate::inventory::Mode::Bag) && next.data.rules.creative())
+                    || (next.mode == Some(crate::inventory::Mode::Bench)
+                        && !next.data.rules.creative()))
             {
                 bag.keep_catalog(inv);
+            }
+            if matches!(next.mode, Some(crate::inventory::Mode::Waystone(_))) && next.mode == g.mode
+            {
+                bag.stone_editor = std::mem::take(&mut inv.stone_editor);
             }
             *g = next;
             *inv = bag;
@@ -608,6 +496,7 @@ fn guest_handshake_precedes_approval() {
         pin: None,
         handshake: Some((
             Hello {
+                profile: 0,
                 version: wire::VERSION,
                 proof: [0; 32],
                 name: "Rin".into(),

@@ -91,9 +91,28 @@ fn skill_hint(d: &crate::save::Island, u: &Ui, id: usize, top: f32) {
 }
 
 pub fn draw(g: &Game, u: &Ui, world_cursor: Vec2) {
+    draw_session(g, u, world_cursor, false);
+}
+pub fn draw_session(g: &Game, u: &Ui, world_cursor: Vec2, online: bool) {
     let d = &g.data;
     let top = crate::viewport::bounds().y;
     crate::viewport::at_corner(|| crate::food::draw(d, u));
+    let low = d.stats.hunger < 20. || d.stats.thirst < 20.;
+    if low {
+        let pulse = (get_time() as f32 * 2.2).sin().abs() * 0.16 + 0.06;
+        let edge = Color::new(0.9, 0.03, 0.03, pulse);
+        draw_rectangle(0., 0., screen_width(), 12., edge);
+        draw_rectangle(0., screen_height() - 12., screen_width(), 12., edge);
+        draw_rectangle(0., 0., 12., screen_height(), edge);
+        draw_rectangle(screen_width() - 12., 0., 12., screen_height(), edge);
+        u.text(
+            u.tr("饱食度或饮水低于20%", "Hunger or thirst below 20%"),
+            vec2(18., 28. + top),
+            15,
+            0xff765e,
+            260.,
+        );
+    }
     d.bonds.draw(d, u);
     crate::wild::bar(d, u);
     g.line.draw(d, world_cursor - g.origin(), u);
@@ -131,10 +150,12 @@ pub fn draw(g: &Game, u: &Ui, world_cursor: Vec2) {
     } else {
         bag.as_str()
     };
-    for (i, label) in [bag, u.tr("选角", "Cast"), u.tr("菜单", "Menu")]
-        .iter()
-        .enumerate()
-    {
+    let party = if online {
+        u.tr("联机", "LAN")
+    } else {
+        u.tr("选角", "Cast")
+    };
+    for (i, label) in [bag, party, u.tr("菜单", "Menu")].iter().enumerate() {
         u.button(button(i), label, i == 2)
     }
     u.boxy(Rect::new(374., 628. - top, 530., 82.), ui::INK);
@@ -184,7 +205,17 @@ pub fn draw(g: &Game, u: &Ui, world_cursor: Vec2) {
         if s.n > 0 {
             u.bag_icon(d, s.id, r.center(), 46.);
             crate::gear::badges(s, r);
-            if s.n > 1 {
+            if s.id == crate::items::CANTEEN {
+                let b = Rect::new(r.right() - 37., r.bottom() - 22., 34., 18.);
+                u.boxy(b, ui::INK);
+                u.text(
+                    &format!("{}/5", s.drinks()),
+                    b.center(),
+                    15,
+                    if s.drinks() > 0 { ui::MINT } else { ui::GOLD },
+                    31.,
+                );
+            } else if s.n > 1 {
                 u.text(
                     &s.n.to_string(),
                     r.center() + vec2(16., 20.),

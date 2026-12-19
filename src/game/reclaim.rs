@@ -11,6 +11,12 @@ fn center(w: &world::World, cursor: Vec2, large: bool) -> Vec2 {
     }
 }
 
+fn yield_at(w: &world::World, p: Vec2) -> (usize, u32) {
+    let sand = crate::terrain::sandy_shore(p, w.natural_distance(p));
+    let n = if world::grid_half(p) == settlement::CELL { 4 } else { 1 };
+    (if sand { 2 } else { 285 }, n)
+}
+
 fn clear_farm(w: &mut world::World, p: Vec2) {
     let half = world::grid_half(p);
     w.farmland.retain(|&q| (q - p).abs().max_element() >= half);
@@ -107,16 +113,12 @@ impl Game {
             return None;
         }
         Some(match self.check_cut(p) {
-            Ok(()) if large => (
-                true,
-                "Shift + 右键 · 挖大坑  泥土 +1",
-                "Shift + RMB · Dig 80 · Soil +1",
-            ),
-            Ok(()) => (
-                true,
-                "右键 · 小堆泥土 +1  Shift 挖大坑",
-                "RMB · Soil pile +1   Shift: large",
-            ),
+            Ok(()) => match yield_at(w, p) {
+                (2, 4) => (true, "Shift + 右键 · 沙子 +4", "Shift + RMB · Sand +4"),
+                (2, _) => (true, "右键 · 沙子 +1  Shift 挖大坑", "RMB · Sand +1   Shift: large"),
+                (_, 4) => (true, "Shift + 右键 · 泥土 +4", "Shift + RMB · Soil +4"),
+                _ => (true, "右键 · 泥土 +1  Shift 挖大坑", "RMB · Soil +1   Shift: large"),
+            },
             Err((zh, en)) => (false, zh, en),
         })
     }
@@ -158,19 +160,15 @@ impl Game {
         if let Err((zh, en)) = self.check_cut(p) {
             return self.warn(zh, en);
         }
-        let item = if world::grid_half(p) == settlement::CELL {
-            285
-        } else {
-            367
-        };
-        if !items::add(&mut self.data.bag, item, 1) {
-            return self.warn("背包已满，无法收取泥土", "Bag full · no room for soil");
+        let (item, n) = yield_at(&self.data.world, p);
+        if !items::add(&mut self.data.bag, item, n) {
+            return self.warn("背包装不下挖出的材料", "Not enough bag space");
         }
         clear_farm(&mut self.data.world, p);
         self.data.world.digs.push(p);
         self.dirty = true;
         self.stop();
-        self.say(format!("{} +1", items::name(item, self.data.en)), Cue::Sand);
+        self.say(format!("{} +{n}", items::name(item, self.data.en)), Cue::Sand);
     }
     fn check_fill(&self, q: Vec2) -> Result<(), (&'static str, &'static str)> {
         let d = &self.data;
@@ -253,6 +251,34 @@ impl Game {
 mod tests {
     use super::*;
     #[test]
+    fn sandy_cuts_give_one_or_four_sand() {
+        for large in [false, true] {
+            let (mut g, _) = island();
+            g.data.world.nodes.clear();
+            g.data.world.built.clear();
+            g.data.world.fires.clear();
+            g.dig_large = large;
+            let grid = if large { 11 } else { 4 };
+            let mut found = false;
+            'search: for x in -12..=12 {
+                for y in -12..=12 {
+                    let p = settlement::snap(grid, vec2(x as f32, y as f32) * 40.);
+                    g.data.player = p - p.normalize_or_zero() * 90.;
+                    if yield_at(&g.data.world, p).0 != 2 || !g.coast_hint(p).is_some_and(|h| h.0) {
+                        continue;
+                    }
+                    let before = items::count(&g.data.bag, 2);
+                    g.interact(p);
+                    assert_eq!(g.data.world.digs, vec![p]);
+                    assert_eq!(items::count(&g.data.bag, 2) - before, if large { 4 } else { 1 });
+                    found = true;
+                    break 'search;
+                }
+            }
+            assert!(found);
+        }
+    }
+    #[test]
     fn cut_channel() {
         let (mut g, _) = island();
         g.dig_large = true;
@@ -281,7 +307,7 @@ mod tests {
             g.interact(q + vec2(12., -13.));
             assert_eq!(g.data.world.digs.len(), i + 1);
             assert_eq!(g.data.world.digs[i], q);
-            assert_eq!(items::count(&g.data.bag, 285), i as u32 + 1);
+            assert_eq!(items::count(&g.data.bag, 285), (i as u32 + 1) * 4);
             assert!(!g.coast_hint(q).is_some_and(|hint| hint.0));
         }
         let w: world::World =
@@ -305,8 +331,8 @@ mod tests {
         g.interact(p + vec2(13., -11.));
         assert_eq!(g.data.world.digs, vec![p]);
         assert_eq!(g.data.world.farmland, vec![neighbor]);
-        assert_eq!(items::count(&g.data.bag, 367), 1);
-        assert_eq!(items::count(&g.data.bag, 285), 0);
+        assert_eq!(items::count(&g.data.bag, 367), 0);
+        assert_eq!(items::count(&g.data.bag, 285), 1);
         assert!(g.data.world.walkable(neighbor));
         assert!(g.check_cut(parent).is_err());
         assert!(!g.data.world.fill_fits(parent));
@@ -318,7 +344,7 @@ mod tests {
         assert!(g.data.world.settle(240.));
         g.dig_large = true;
         g.interact(p);
-        assert_eq!(items::count(&g.data.bag, 367), 2);
+        assert_eq!(items::count(&g.data.bag, 367), 1);
         assert_eq!(items::count(&g.data.bag, 369), 0);
         assert!(!g.data.world.walkable(p));
         assert!(g.data.world.valid_digs());
@@ -351,7 +377,7 @@ mod tests {
         assert_eq!(items::count(&g.data.bag, 286), 1);
         assert!(!g.data.world.walkable(p));
         g.remove_fill(p);
-        assert_eq!(items::count(&g.data.bag, 285), 1);
+        assert_eq!(items::count(&g.data.bag, 285), 4);
         g.data.world.digs.push(p);
         assert!(!g.data.world.valid_digs());
         g.data.world.digs[1].x += 1.;

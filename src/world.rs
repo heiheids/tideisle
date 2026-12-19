@@ -111,6 +111,8 @@ pub const SHAKE_INTERVAL: f64 = 0.5;
 pub struct World {
     #[serde(default)]
     stones_surveyed: bool,
+    #[serde(default)]
+    coal_surveyed: bool,
     pub nodes: Vec<Node>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shakes: Vec<Shake>,
@@ -149,6 +151,13 @@ pub struct World {
     #[serde(default)]
     pub legacy_rooms: u16,
     pub built: Vec<crate::craft::Site>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub waystone_names: std::collections::BTreeMap<usize, String>,
+    /// 建筑索引 → 箱格 → 物品编号；取空后仍保留，不依赖空栈的 id。
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub chest_locks: std::collections::BTreeMap<usize, std::collections::BTreeMap<usize, usize>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) smelts: std::collections::BTreeMap<usize, crate::inventory::smelt::Batch>,
     pub fires: Vec<Vec2>,
 }
 // 兼容旧八槽及十二槽，追加的新地牢从轮次零开始。
@@ -321,6 +330,7 @@ impl World {
         .collect();
         let mut w = Self {
             stones_surveyed: false,
+            coal_surveyed: false,
             runs: [0; 15],
             legacy_rooms: 0,
             market: Default::default(),
@@ -338,6 +348,9 @@ impl World {
             fill_materials: vec![],
             isles: Vec::with_capacity(24),
             built: vec![],
+            chest_locks: Default::default(),
+            waystone_names: Default::default(),
+            smelts: Default::default(),
             fires: vec![],
         };
         // 各类分别隔点保留，避免稀少矿种被统一步长全部筛掉。
@@ -493,14 +506,17 @@ impl World {
         self.nodes.retain(|_| iter.next().unwrap());
     }
     pub fn distance(&self, p: Vec2) -> f32 {
+        self.modified(p, self.natural_distance(p))
+    }
+    // 连续挖掘时不把刚形成的坑沿误判成天然沙滩。
+    pub(crate) fn natural_distance(&self, p: Vec2) -> f32 {
         // 海色、钓区和移动只依赖近岸距离（最远 220），远洋饱和避免全表遍历。
         let start = if p.abs().max_element() < 1024. {
             base(p).min(256.)
         } else {
             256.
         };
-        let d = self
-            .nearby_indexed(p)
+        self.nearby_indexed(p)
             .map(|(_, isle)| isle)
             .fold(start, |d, isle| {
                 if isle.p.distance_squared(p) > (d.max(0.) + 1.16 * isle.r).powi(2) {
@@ -508,8 +524,7 @@ impl World {
                 } else {
                     d.min(isle.distance(p))
                 }
-            });
-        self.modified(p, d)
+            })
     }
     pub fn block(&self, i: usize) -> bool {
         self.blocks_from.is_some_and(|first| i >= first)
@@ -615,8 +630,22 @@ impl World {
         if p.abs().max_element() > LIMIT - PATCH_RADIUS {
             return false;
         }
+        if !p.is_finite() || !self.fill_fits(p) {
+            return false;
+        }
         let depth = self.distance(p);
-        depth >= 6. && (depth <= 35. || self.digs.contains(&p)) && self.fill_fits(p)
+        if self.digs.contains(&p) || (6.0..=35.0).contains(&depth) {
+            return true;
+        }
+        if depth > 35. {
+            return false;
+        }
+        // 岸线常斜穿格子，中心虽在陆地，角落仍有水。连同相邻填海块的
+        // 压实边缘采样，避免只看四角漏掉两块之间的细缝。
+        let h = grid_half(p);
+        (-4..=4).any(|x| {
+            (-4..=4).any(|y| self.distance(p + vec2(x as f32, y as f32) * (h / 4.)) >= 0.)
+        })
     }
 }
 // 几个相交的海岬叠加不同尺度的水蚀起伏。
@@ -698,6 +727,34 @@ mod tests {
             }
             assert_eq!(counts[11..=17], [2, 2, 2, 4, 4, 5, 5]);
             assert_eq!(quadrants, [true; 4]);
+        }
+    }
+
+    #[test]
+    fn fill_land_centered_gap_next_to_existing_block() {
+        for (id, size) in [(367, 40.), (11, 80.)] {
+            let mut w = World::new();
+            let mut found = false;
+            'search: for x in -13..=13 {
+                for y in -13..=13 {
+                    let p = crate::settlement::snap(id, vec2(x as f32, y as f32) * size);
+                    if w.distance(p) >= 0. || !w.valid(id, p) { continue; }
+                    for dir in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+                        let q = p + dir * size;
+                        if !w.valid(id, q) { continue; }
+                        let mut pair = World::new();
+                        assert!(pair.place(id, q, 0.));
+                        if !pair.valid(id, p) { continue; }
+                        assert!(pair.place(id, p, 0.));
+                        assert!(!pair.place(id, p, 0.));
+                        assert!(pair.distance((p + q) * 0.5) < 0.);
+                        found = true;
+                        break 'search;
+                    }
+                }
+            }
+            assert!(found, "no shoreline gap for {id}");
+            assert!(!w.place(id, crate::settlement::snap(id, Vec2::ZERO), 0.));
         }
     }
 
@@ -807,7 +864,8 @@ fn migrate_v6_on_disk_keeps_old_coast() {
         assert_eq!((actual.kind, actual.p), (expected.kind, expected.p));
     }
     assert_eq!(preserved.next().unwrap().kind, 9);
-    assert!(preserved.all(|n| n.kind == 3));
+    // 石头和煤矿普查只允许追加这两类新点，不覆盖老节点。
+    assert!(preserved.all(|n| matches!(n.kind, 3 | 10) && n.cooldown == 0.));
     assert_eq!(
         legacy
             .find(|n| n.p == SPAWN && n.kind == 9)

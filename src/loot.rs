@@ -89,7 +89,17 @@ pub fn expire(d: &mut Island) {
 }
 mod dungeon;
 pub(crate) use dungeon::vault;
+fn surface_rare(level: u8, rank: u8, ticket: u8) -> bool {
+    level >= 6 && (rank == 2 || rank == 1 && ticket == 0)
+}
+#[test]
+fn surface_gate_keeps_one_tenth_of_non_boss_rare_rolls() {
+    for (level,rank,expected) in [(5,1,0),(7,0,0),(6,1,1),(12,2,10)] {
+        assert_eq!((0..10).filter(|&ticket| surface_rare(level,rank,ticket)).count(),expected);
+    }
+}
 fn roll(kind: usize, level: u8, rank: u8, biome: Biome) -> items::Stack {
+    // 物品种类和品质分开：不改变原来的武器、防具、饰品掉落池。
     let rare = rank > 0 && level >= 6;
     let roll = rand::gen_range(0, 100);
     let drop = if level >= 4 && roll < 6 + level as i32 * 2 {
@@ -130,7 +140,7 @@ fn roll(kind: usize, level: u8, rank: u8, biome: Biome) -> items::Stack {
         n: 1,
         reforges: 0,
         roll: if gear::equipment(drop) {
-            affinity::local_roll(drop, rare, biome)
+            affinity::local_roll(drop, surface_rare(level, rank, rand::gen_range(0, 10)), biome)
         } else {
             Default::default()
         },

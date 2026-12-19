@@ -18,19 +18,20 @@ impl Search {
         self.text
             .extend(chars.filter(|c| !c.is_control()).take(left));
     }
-    pub fn ids(&self) -> impl Iterator<Item = usize> {
+    pub(super) fn matcher(&self) -> impl Fn(usize) -> bool {
         let q = self.text.trim().to_ascii_lowercase();
         let number = q.strip_prefix('#').unwrap_or(&q).parse::<usize>().ok();
-        (0..items::LIMIT).filter(move |&id| {
-            if matches!(id, 56 | 71..=74) {
-                return false;
-            }
+        move |id| {
             q.is_empty()
                 || number == Some(id)
                 || (number.is_none()
                     && (items::name(id, false).contains(&q)
                         || items::name(id, true).to_ascii_lowercase().contains(&q)))
-        })
+        }
+    }
+    pub fn ids(&self) -> impl Iterator<Item = usize> {
+        let matches = self.matcher();
+        (0..items::LIMIT).filter(move |&id| !matches!(id, 56 | 71..=74) && matches(id))
     }
     fn clear(r: Rect) -> Rect {
         Rect::new(r.right() - 61., r.y, 61., r.h)
@@ -114,6 +115,112 @@ impl Search {
         );
         u.button(Self::clear(r), u.tr("清空", "Clear"), false);
     }
+}
+
+#[test]
+fn bench_search_uses_chest_stock_and_rechecks_guest_selection() {
+    let mut d = Island {
+        rules: crate::rules::Mode::Survival,
+        ..Default::default()
+    };
+    let p = d.player;
+    assert!(d.world.construct(0, p, 0., true));
+    assert!(d.world.construct(8, p + vec2(160., 0.), 0., true));
+    let mut guest = Inventory {
+        bench_at: Some(p),
+        ..Default::default()
+    };
+    let mut host = Inventory {
+        bench_at: Some(p),
+        ..Default::default()
+    };
+    let mode = Mode::Bench;
+    for query in ["水壶", "CANTEEN", "#428"] {
+        guest.search = Search::new(query);
+        let list = guest.visible(&d, mode);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].out, items::CANTEEN);
+    }
+    guest.search = Search::new("#99999");
+    assert!(guest.visible(&d, mode).is_empty());
+    let mut c = Controls {
+        pressed: true,
+        pointer: row(0).center(),
+        ..Default::default()
+    };
+    guest.guest_bench(&d, &mut c);
+    assert!(!c.pressed);
+    guest.search = Search::new("水壶");
+    items::add(&mut d.world.built[1].chest, 18, 1);
+    assert_eq!(host.visible(&d, mode)[0].out, items::CANTEEN);
+    let mut snapshot = Inventory {
+        bench_at: Some(p),
+        ..Default::default()
+    };
+    snapshot.keep_catalog(&mut guest);
+    c.pressed = true;
+    snapshot.guest_bench(&d, &mut c);
+    let packet: Controls = serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+    // 另一位玩家在点击后取走铜锭，第一行变成绳索，不能误制绳索。
+    d.world.built[1].chest.fill(Stack::default());
+    items::add(&mut d.bag, 7, 3);
+    assert_eq!(host.visible(&d, mode)[0].out, 25);
+    host.update(&mut d, mode, &packet);
+    assert_eq!(items::count(&d.bag, 7), 3);
+    assert_eq!(items::count(&d.bag, items::CANTEEN), 0);
+    items::add(&mut d.world.built[1].chest, 18, 1);
+    host.update(&mut d, mode, &packet);
+    assert_eq!(items::count(&d.bag, items::CANTEEN), 1);
+    assert_eq!(items::count(&d.world.built[1].chest, 18), 0);
+    let mut tab = Controls {
+        pressed: true,
+        pointer: filter_rect(2).center(),
+        ..Default::default()
+    };
+    snapshot.guest_bench(&d, &mut tab);
+    assert!(!snapshot.visible(&d, mode).is_empty());
+    assert!(
+        snapshot
+            .visible(&d, mode)
+            .iter()
+            .all(|r| category(r.out) == 2)
+    );
+}
+
+#[test]
+fn guest_keeps_clicked_recipe_across_snapshots_until_pointer_leaves() {
+    let mut d = Island::default();
+    items::add(&mut d.bag, 18, 2);
+    let mut guest = Inventory::default();
+    let mut host = Inventory::default();
+    let mut click = Controls {
+        pressed: true,
+        pointer: row(0).center(),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        guest.guest_bench(&d, &mut click);
+        host.update(&mut d, Mode::Bench, &click);
+        let mut snapshot = Inventory::default();
+        snapshot.keep_catalog(&mut guest);
+        guest = snapshot;
+    }
+    assert_eq!(items::count(&d.bag, items::CANTEEN), 2);
+    items::add(&mut d.bag, 7, 3);
+    assert_eq!(guest.visible(&d, Mode::Bench)[0].out, items::CANTEEN);
+    guest.guest_bench(&d, &mut click);
+    host.update(&mut d, Mode::Bench, &click);
+    assert_eq!(items::count(&d.bag, 7), 3);
+    guest.guest_bench(
+        &d,
+        &mut Controls {
+            pointer: row(0).center(),
+            wheel: -1.,
+            ..Default::default()
+        },
+    );
+    assert!(guest.pinned_card.is_none());
+    assert_eq!(guest.visible(&d, Mode::Bench)[0].out, 25);
 }
 
 #[test]
