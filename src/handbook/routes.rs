@@ -125,7 +125,11 @@ pub(super) fn draw(d: &Island, u: &Ui) {
                 )
                 .into(),
                 if crate::ui::touch_hints() {
-                    u.tr("海图上方为北。未选图形时，长按目的地传送。", "North is up. With no icon selected, hold the chart to teleport.").into()
+                    u.tr(
+                        "海图上方为北。未选图形时，长按目的地传送。",
+                        "North is up. With no icon selected, hold the chart to teleport.",
+                    )
+                    .into()
                 } else if d.en {
                     format!("Open chart [{key}] and right-click to teleport. North is up.")
                 } else {
@@ -246,8 +250,20 @@ pub(super) fn draw(d: &Island, u: &Ui) {
             MINT,
             128.,
         );
-        u.text(&crate::ui::guide_text(&line), vec2(679., r.y + 54.), 18, PAPER, 793.);
-        u.text(&crate::ui::guide_text(&note), vec2(679., r.y + 81.), 17, MINT, 793.);
+        u.text(
+            &crate::ui::guide_text(&line),
+            vec2(679., r.y + 54.),
+            18,
+            PAPER,
+            793.,
+        );
+        u.text(
+            &crate::ui::guide_text(&note),
+            vec2(679., r.y + 81.),
+            17,
+            MINT,
+            793.,
+        );
     }
 }
 

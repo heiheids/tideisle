@@ -110,24 +110,24 @@ impl Game {
                 .units
                 .get(i)
                 .is_some_and(|s| s.p == p),
-            Some(Mode::Bench) => self
-                .data
-                .world
-                .built
-                .iter()
-                .any(|s| s.p == p && s.id == 0),
-            Some(m @ (Mode::Furnace(i) | Mode::Oven(i) | Mode::Sleep(i) | Mode::Chest(i) | Mode::Waystone(i))) => {
-                self.data.world.built.get(i).is_some_and(|s| {
-                    s.p == p
-                        && matches!(
-                            (m, s.id),
-                            (Mode::Furnace(_), 7) | (Mode::Oven(_), 292)
-                                | (Mode::Sleep(_), 1)
-                                | (Mode::Chest(_), 8)
-                                | (Mode::Waystone(_), 279)
-                        )
-                })
-            }
+            Some(Mode::Bench) => self.data.world.built.iter().any(|s| s.p == p && s.id == 0),
+            Some(
+                m @ (Mode::Furnace(i)
+                | Mode::Oven(i)
+                | Mode::Sleep(i)
+                | Mode::Chest(i)
+                | Mode::Waystone(i)),
+            ) => self.data.world.built.get(i).is_some_and(|s| {
+                s.p == p
+                    && matches!(
+                        (m, s.id),
+                        (Mode::Furnace(_), 7)
+                            | (Mode::Oven(_), 292)
+                            | (Mode::Sleep(_), 1)
+                            | (Mode::Chest(_), 8)
+                            | (Mode::Waystone(_), 279)
+                    )
+            }),
             _ => true,
         }
     }
@@ -483,18 +483,27 @@ impl Game {
         self.work = None;
         let extra = tier as u32 + self.data.gear[5].n;
         let rewards = if crate::industry::has_tree(&self.data.world, n.p) {
-            vec![(crate::industry::catalog::RUBBER, 2), (0, 4 + extra), (5, 1),
-                (crate::industry::catalog::RUBBER_TREE, rand::gen_range(1, 4usize) as u32)]
-        } else { match n.kind {
-            0 | 1 => trees::rewards(extra, self.data.world.fruit_tree(n.p)),
-            3 => vec![(1, 4 + extra)],
-            5 => vec![(
-                2,
-                4 + extra + u32::from(climate::tide(self.data.time) < 0.3) * 2,
-            )],
-            10 => vec![(10, rand::gen_range(5, 11))],
-            id => vec![(id, 2 + extra)],
-        }};
+            vec![
+                (crate::industry::catalog::RUBBER, 2),
+                (0, 4 + extra),
+                (5, 1),
+                (
+                    crate::industry::catalog::RUBBER_TREE,
+                    rand::gen_range(1, 4usize) as u32,
+                ),
+            ]
+        } else {
+            match n.kind {
+                0 | 1 => trees::rewards(extra, self.data.world.fruit_tree(n.p)),
+                3 => vec![(1, 4 + extra)],
+                5 => vec![(
+                    2,
+                    4 + extra + u32::from(climate::tide(self.data.time) < 0.3) * 2,
+                )],
+                10 => vec![(10, rand::gen_range(5, 11))],
+                id => vec![(id, 2 + extra)],
+            }
+        };
         if self.grant(n.p, &rewards) {
             self.chip = Some(chip);
             if n.kind < 2 {
@@ -551,29 +560,57 @@ impl Game {
             d.pin_labels.push(crate::maps::Label::death());
         }
 
-        let cause = if d.stats.hunger <= 0. { ["饿死", "Starved"] } else if d.stats.thirst <= 0. { ["渴死", "Died of thirst"] } else { ["阵亡", "Defeated"] };
+        let cause = if d.stats.hunger <= 0. {
+            ["饿死", "Starved"]
+        } else if d.stats.thirst <= 0. {
+            ["渴死", "Died of thirst"]
+        } else {
+            ["阵亡", "Defeated"]
+        };
         let before = d.loot.len();
         // 武器实际存放在背包（含快捷栏），与穿戴栏共同抽取一次，不二次抽取武器。
-        let mut equipment: Vec<_> = d.gear.iter_mut().filter(|s| s.n > 0)
-            .chain(d.bag.iter_mut().filter(|s| s.n > 0 && crate::gear::weapon(s.id))).collect();
+        let mut equipment: Vec<_> = d
+            .gear
+            .iter_mut()
+            .filter(|s| s.n > 0)
+            .chain(
+                d.bag
+                    .iter_mut()
+                    .filter(|s| s.n > 0 && crate::gear::weapon(s.id)),
+            )
+            .collect();
         if !equipment.is_empty() {
             let slot = equipment.swap_remove(rand::gen_range(0, equipment.len()));
-            d.loot.push(crate::loot::Drop::death(p, std::mem::take(slot), d.time));
+            d.loot
+                .push(crate::loot::Drop::death(p, std::mem::take(slot), d.time));
         }
-        let mut supplies: Vec<_> = d.bag.iter_mut().filter(|s| s.n > 0 && !crate::gear::weapon(s.id)).collect();
-        for _ in 0..rand::gen_range(1,4) {
-            if supplies.is_empty() { break; }
+        let mut supplies: Vec<_> = d
+            .bag
+            .iter_mut()
+            .filter(|s| s.n > 0 && !crate::gear::weapon(s.id))
+            .collect();
+        for _ in 0..rand::gen_range(1, 4) {
+            if supplies.is_empty() {
+                break;
+            }
             let i = rand::gen_range(0, supplies.len());
             let slot = &mut *supplies[i];
-            d.loot.push(crate::loot::Drop::death(p, Stack { n: 1, ..*slot }, d.time));
+            d.loot
+                .push(crate::loot::Drop::death(p, Stack { n: 1, ..*slot }, d.time));
             slot.n -= 1;
-            if slot.n == 0 { *slot = Stack::default(); supplies.swap_remove(i); }
+            if slot.n == 0 {
+                *slot = Stack::default();
+                supplies.swap_remove(i);
+            }
         }
         let count = d.loot.len() - before;
         d.player = crate::rest::respawn(d);
         d.stats = Default::default();
         self.dirty = true;
-        self.warn(&format!("{} · 已重生 · 掉落 {count} 件，保留 20 分钟",cause[0]), &format!("{} · Respawned · {count} drops, 20 min",cause[1]));
+        self.warn(
+            &format!("{} · 已重生 · 掉落 {count} 件，保留 20 分钟", cause[0]),
+            &format!("{} · Respawned · {count} drops, 20 min", cause[1]),
+        );
         self.ttl = 4.;
     }
 
@@ -670,7 +707,8 @@ impl Game {
         if let Some(s) = wild::tick(&mut self.data, dt) {
             self.say(s, Cue::Fail)
         }
-        if self.data.stats.hp <= 0. || self.data.stats.hunger <= 0. || self.data.stats.thirst <= 0. {
+        if self.data.stats.hp <= 0. || self.data.stats.hunger <= 0. || self.data.stats.thirst <= 0.
+        {
             self.stop();
             self.mode = None;
             if self.data.rules == crate::rules::Mode::Hardcore {
@@ -696,7 +734,14 @@ impl Game {
         }
         if let Some(i) = c.hot {
             self.data.selected = i;
-            self.line = Default::default()
+            self.line = Default::default();
+            if c.hot_held == Some(i)
+                && self
+                    .hand()
+                    .is_some_and(|id| food::eat_seconds(id).is_some())
+            {
+                self.eat_slot(56 + i);
+            }
         } else if c.wheel != 0. {
             self.data.selected = (self.data.selected + if c.wheel > 0. { 7 } else { 1 }) % 8;
             self.line = Default::default()

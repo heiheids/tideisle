@@ -46,12 +46,12 @@ fn touch_tip(tab: usize, row: usize, creative: bool) -> Option<(&'static str, &'
             "Hold a tree three times, 0.5 s apart, for a twig. Craft a bench with four, select More → Place and tap land.",
         ),
         (2, 0) => (
-            "在西北湖边长按水面喝水。持铲点按内陆空地挖集水坑，两天后蓄满。沿坑边接挖可连成河。",
-            "Hold the NW lake to drink. Tap inland with a shovel to dig basins. They fill in two days.",
+            "在西北湖或蓄满的集水坑装水。空水壶对水面右键装满，饮水要把鼠标放到角色身上再右键。持铲点按内陆空地挖坑，两天后蓄满。",
+            "Fill an empty canteen at the NW lake or a full basin. To drink, place the cursor on the character and right-click. Basins fill in two days.",
         ),
         (2, 1) => (
-            "底栏选食物，按「进食」；水边可直接饮水。饥饿或口渴任一见底会立刻死亡，死亡后返回最近睡眠屋旁（没有则出生岛）。",
-            "Select food and press Eat; drink directly at fresh water. If hunger or thirst reaches zero, you die immediately and respawn beside the nearest sleep hut, or on the spawn island if none exists.",
+            "底栏选食物后，把鼠标放到角色身上右键进食。也可以按住对应快捷栏按键直接使用。饥饿或口渴低于 30% 时误点会提示正确位置。",
+            "Place the cursor on the character and right-click to eat or drink. Hotbar keys can use the selected food directly. Below 30%, misplaced clicks show a position hint.",
         ),
         (2, 2) => (
             "持锄长按翻土，换上作物，开启「放置」并点按耕地。每株收 2–4 份，留一份再种，不用重锄。",
@@ -136,8 +136,8 @@ const TIPS: [[Tip; 4]; 6] = [
             75,
             "先解决温饱",
             "Stay nourished",
-            "手持食物，在空地按住右键进食，松开取消。Alt＋右键种浆果。饥饿或口渴任一见底会立刻死亡；死亡返回最近睡眠屋旁，无睡眠屋则回出生岛。",
-            "Hold right-click away from objects to eat. Release to cancel. Alt+RMB plants berries. If hunger or thirst reaches zero, you die immediately and return beside the nearest sleep hut, or the spawn island if none exists.",
+            "选中食物，把鼠标放到角色身上再按住右键进食，松开取消。快捷栏按键可以直接使用。Alt＋右键种植。饥饿或口渴任一见底会立刻死亡。",
+            "Put the cursor on the character and hold right-click to eat. Release to cancel. Hotbar keys can use food directly. Alt+RMB plants. If hunger or thirst reaches zero, you die immediately.",
         ),
         (
             384,

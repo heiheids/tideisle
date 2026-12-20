@@ -3,6 +3,7 @@ use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 pub const TORCH: usize = crate::industry::catalog::END;
 pub const FLOAT: usize = TORCH + 1;
+const RANGE_SCALE: f32 = 4.0;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Light {
     pub p: Vec2,
@@ -14,7 +15,11 @@ pub fn lamp(id: usize) -> bool {
     matches!(id, TORCH | FLOAT)
 }
 pub fn radius(id: usize) -> f32 {
-    if id == FLOAT { 225. } else { 116. }
+    if id == FLOAT {
+        225. * RANGE_SCALE
+    } else {
+        116. * RANGE_SCALE
+    }
 }
 pub fn lit(w: &World, p: Vec2) -> bool {
     w.lights
@@ -168,5 +173,5 @@ fn torch_batch_powers_a_hover_lantern_and_can_be_saved() {
     assert!(valid(&loaded.world));
     assert_ne!(center(l, 0.), center(l, 1.));
     assert!(lit(&loaded.world, l.p + Vec2::X * 220.));
-    assert!(!lit(&loaded.world, l.p + Vec2::X * 230.));
+    assert!(!lit(&loaded.world, l.p + Vec2::X * 910.));
 }

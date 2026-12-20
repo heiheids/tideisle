@@ -52,7 +52,11 @@ fn raft_launch_uses_water_target_and_boards_without_spending_or_teleporting() {
         g.update(&Controls::default(), 0.025);
     }
     assert!(g.data.player.distance(sea) <= 1., "{:?}", g.data.player);
-    assert!(!crate::shore::land(&g.data.world, g.data.player, g.data.time));
+    assert!(!crate::shore::land(
+        &g.data.world,
+        g.data.player,
+        g.data.time
+    ));
     assert_eq!(g.hand(), Some(RAFT));
     assert_eq!(g.data.world.built.len(), 1);
 }
@@ -487,16 +491,31 @@ fn shovel_and_raw_backfill_use_one_material_per_quarter() {
         g.data.world.nodes.clear();
         g.data.world.built.clear();
         g.data.world.fires.clear();
-        let p = if large { vec2(260., -60.) } else { vec2(240., -40.) };
+        let p = if large {
+            vec2(260., -60.)
+        } else {
+            vec2(240., -40.)
+        };
         g.data.player = p - Vec2::X * 80.;
         hand(&mut g, 32);
-        g.update(&Controls {
-            right: true, shift: large, pointer: p + g.origin(), ..Default::default()
-        }, 0.02);
+        g.update(
+            &Controls {
+                right: true,
+                shift: large,
+                pointer: p + g.origin(),
+                ..Default::default()
+            },
+            0.02,
+        );
         assert_eq!(g.data.world.digs, vec![p]);
         assert_eq!(items::count(&g.data.bag, 285), if large { 4 } else { 1 });
         let cells = if large {
-            vec![p + vec2(-20., -20.), p + vec2(20., -20.), p + vec2(-20., 20.), p + vec2(20., 20.)]
+            vec![
+                p + vec2(-20., -20.),
+                p + vec2(20., -20.),
+                p + vec2(-20., 20.),
+                p + vec2(20., 20.),
+            ]
         } else {
             vec![p]
         };
@@ -505,7 +524,12 @@ fn shovel_and_raw_backfill_use_one_material_per_quarter() {
             let id = g.placing().unwrap();
             let pointer = cell + g.origin();
             assert!(g.preview_site(id, pointer).1);
-            let click = Controls { right: true, alt: true, pointer: pointer, ..Default::default() };
+            let click = Controls {
+                right: true,
+                alt: true,
+                pointer: pointer,
+                ..Default::default()
+            };
             g.update(&click, 0.02);
             assert!(g.hand().is_none());
             assert!(g.data.world.valid_digs());
@@ -594,9 +618,18 @@ fn paddle_only_when_moving_at_sea() {
         g.data.player = pos;
         g.cue = None;
         g.step = 0.;
-        g.update(&Controls { axis, ..Default::default() }, 0.025);
+        g.update(
+            &Controls {
+                axis,
+                ..Default::default()
+            },
+            0.025,
+        );
         assert_eq!(crate::ui::raft_in_use(&g.data), water);
-        assert_eq!(crate::render::visible_hand(g.hand(), water), (!water).then_some(RAFT));
+        assert_eq!(
+            crate::render::visible_hand(g.hand(), water),
+            (!water).then_some(RAFT)
+        );
         assert_eq!(crate::render::visible_hand(Some(30), water), Some(30));
         assert_eq!(g.hand(), Some(RAFT));
         if axis == Vec2::ZERO {

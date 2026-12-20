@@ -17,7 +17,11 @@ fn example(id: usize, grade: u8) -> Stack {
 }
 
 pub(super) fn draw(d: &Island, u: &Ui) {
-    let key = if crate::ui::touch_hints() { u.tr("「拾取」", "Gather") } else { d.settings.keys.label(crate::input::Bind::Action) };
+    let key = if crate::ui::touch_hints() {
+        u.tr("「拾取」", "Gather")
+    } else {
+        d.settings.keys.label(crate::input::Bind::Action)
+    };
     let space = d.bag.iter().filter(|s| s.n == 0).count();
     let count = d.loot.iter().filter(|v| v.expires > d.time).count();
     let cards=[

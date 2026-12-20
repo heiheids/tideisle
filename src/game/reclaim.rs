@@ -13,7 +13,11 @@ fn center(w: &world::World, cursor: Vec2, large: bool) -> Vec2 {
 
 fn yield_at(w: &world::World, p: Vec2) -> (usize, u32) {
     let sand = crate::terrain::sandy_shore(p, w.natural_distance(p));
-    let n = if world::grid_half(p) == settlement::CELL { 4 } else { 1 };
+    let n = if world::grid_half(p) == settlement::CELL {
+        4
+    } else {
+        1
+    };
     (if sand { 2 } else { 285 }, n)
 }
 
@@ -115,9 +119,17 @@ impl Game {
         Some(match self.check_cut(p) {
             Ok(()) => match yield_at(w, p) {
                 (2, 4) => (true, "Shift + 右键 · 沙子 +4", "Shift + RMB · Sand +4"),
-                (2, _) => (true, "右键 · 沙子 +1  Shift 挖大坑", "RMB · Sand +1   Shift: large"),
+                (2, _) => (
+                    true,
+                    "右键 · 沙子 +1  Shift 挖大坑",
+                    "RMB · Sand +1   Shift: large",
+                ),
                 (_, 4) => (true, "Shift + 右键 · 泥土 +4", "Shift + RMB · Soil +4"),
-                _ => (true, "右键 · 泥土 +1  Shift 挖大坑", "RMB · Soil +1   Shift: large"),
+                _ => (
+                    true,
+                    "右键 · 泥土 +1  Shift 挖大坑",
+                    "RMB · Soil +1   Shift: large",
+                ),
             },
             Err((zh, en)) => (false, zh, en),
         })
@@ -168,7 +180,10 @@ impl Game {
         self.data.world.digs.push(p);
         self.dirty = true;
         self.stop();
-        self.say(format!("{} +{n}", items::name(item, self.data.en)), Cue::Sand);
+        self.say(
+            format!("{} +{n}", items::name(item, self.data.en)),
+            Cue::Sand,
+        );
     }
     fn check_fill(&self, q: Vec2) -> Result<(), (&'static str, &'static str)> {
         let d = &self.data;
@@ -270,7 +285,10 @@ mod tests {
                     let before = items::count(&g.data.bag, 2);
                     g.interact(p);
                     assert_eq!(g.data.world.digs, vec![p]);
-                    assert_eq!(items::count(&g.data.bag, 2) - before, if large { 4 } else { 1 });
+                    assert_eq!(
+                        items::count(&g.data.bag, 2) - before,
+                        if large { 4 } else { 1 }
+                    );
                     found = true;
                     break 'search;
                 }

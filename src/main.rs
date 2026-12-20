@@ -1573,6 +1573,7 @@ async fn main() {
                     Settings => page = Some(Page::Settings),
                     Guide => page = Some(Page::Help),
                     Quit => quit = true,
+                    Statement => overlay = Some(menus::Overlay::Statement),
                 }
             }
         } else if menu {

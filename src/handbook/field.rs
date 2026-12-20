@@ -69,7 +69,11 @@ pub(super) fn draw(tab: usize, d: &Island, u: &Ui) {
         return rewards::draw(d, u);
     }
     let levels = gear::Loadout::current(d).elements();
-    let key = if crate::ui::touch_hints() { u.tr("「拾取」", "Gather") } else { d.settings.keys.label(crate::input::Bind::Action) };
+    let key = if crate::ui::touch_hints() {
+        u.tr("「拾取」", "Gather")
+    } else {
+        d.settings.keys.label(crate::input::Bind::Action)
+    };
     let pickup = if d.en {
         format!("Hold {key} near your personal drop. It disappears after 10 minutes.")
     } else {
@@ -193,10 +197,28 @@ pub(super) fn draw(tab: usize, d: &Island, u: &Ui) {
                     u.text(state, vec2(760., r.y + 29.), 17, MINT, 385.);
                 }
             }
-            u.text(&crate::ui::guide_text(u.tr(z, e)), vec2(679., r.y + 56.), 18, PAPER, 793.);
-            u.text(&crate::ui::guide_text(hint), vec2(679., r.y + 81.), 17, MINT, 793.);
+            u.text(
+                &crate::ui::guide_text(u.tr(z, e)),
+                vec2(679., r.y + 56.),
+                18,
+                PAPER,
+                793.,
+            );
+            u.text(
+                &crate::ui::guide_text(hint),
+                vec2(679., r.y + 81.),
+                17,
+                MINT,
+                793.,
+            );
         } else {
-            u.text(&crate::ui::guide_text(u.tr(z, e)), vec2(679., r.y + 69.), 18, PAPER, 793.);
+            u.text(
+                &crate::ui::guide_text(u.tr(z, e)),
+                vec2(679., r.y + 69.),
+                18,
+                PAPER,
+                793.,
+            );
         }
     }
 }

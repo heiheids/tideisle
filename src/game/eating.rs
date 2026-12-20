@@ -29,6 +29,21 @@ impl Game {
     }
 
     pub(super) fn hold_to_eat(&mut self, c: &Controls, dt: f32) -> bool {
+        // 食物和水只能在鼠标指向角色时右键使用，避免误点地面后自动走过去。
+        let character_point = self.origin() + self.data.player;
+        let hand_food = self
+            .hand()
+            .is_some_and(|id| food::eat_seconds(id).is_some());
+        if c.right && !self.right_used && hand_food && c.pointer.distance(character_point) > 48. {
+            self.right_used = true;
+            if self.data.stats.hunger < 30. || self.data.stats.thirst < 30. {
+                self.warn(
+                    "请把鼠标放到角色身上，再右键使用食物或饮水",
+                    "Place the cursor on the character, then right-click to eat or drink",
+                );
+            }
+            return true;
+        }
         // 短按表示走过去；跨过长按阈值后，提前松手只取消进食。
         if !c.right_held
             && let Some(bite) = self.eating.take()
@@ -102,7 +117,7 @@ mod tests {
     use crate::items::Stack;
     use macroquad::prelude::*;
     #[test]
-    fn short_food_click_walks_to_original_point_without_consuming() {
+    fn right_click_food_requires_cursor_on_character() {
         let mut g = Game::default();
         g.data.world.nodes.clear();
         g.data.world.orchard.clear();
@@ -122,12 +137,8 @@ mod tests {
             },
             0.05,
         );
-        assert!(g.meal_progress().is_some());
-        for _ in 0..8 {
-            g.update(&Controls::default(), 0.05);
-        }
-        assert!(g.data.player.x > start.x + 10.);
         assert!(g.meal_progress().is_none());
+        assert_eq!(g.data.player, start);
         assert_eq!(g.data.bag[56].n, 2);
     }
 
@@ -135,7 +146,11 @@ mod tests {
     fn last_serving_keeps_animation_and_blocks_other_slot() {
         let mut g = Game::default();
         g.data.stats.hunger = 0.;
-        g.data.bag[56..58].fill(Stack { id: 75, n: 1, ..Default::default() });
+        g.data.bag[56..58].fill(Stack {
+            id: 75,
+            n: 1,
+            ..Default::default()
+        });
         g.eat_slot(56);
         assert!(matches!(g.cue, Some(Cue::Eat)));
         assert_eq!(g.data.bag[56].n, 0);

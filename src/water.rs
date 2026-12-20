@@ -160,15 +160,21 @@ pub fn drink(d: &mut Island, p: Vec2) -> Option<String> {
     }
     let msg = if p.distance(d.player) > REACH {
         ["靠近水边再喝水", "Move closer to drink"]
-    } else if let Some(s)=d.bag.get_mut(56+d.selected).filter(|s|s.id==crate::items::CANTEEN && s.n>0) {
-        s.reforges=0;
-        ["水壶已装满 · 5/5","Canteen filled · 5/5"]
+    } else if let Some(s) = d
+        .bag
+        .get_mut(56 + d.selected)
+        .filter(|s| s.id == crate::items::CANTEEN && s.n > 0)
+    {
+        s.reforges = 0;
+        ["水壶已装满 · 5/5", "Canteen filled · 5/5"]
+    } else if d.stats.thirst < 30. {
+        return Some(if d.en {
+            "Place the cursor on the character, then right-click to drink".into()
+        } else {
+            "请把鼠标放到角色身上，再右键饮水".into()
+        });
     } else {
-        d.stats.thirst = 100.;
-        [
-            "喝了清甜的淡水，水分已补满",
-            "Fresh water · Thirst quenched",
-        ]
+        return None;
     };
     Some(msg[d.en as usize].to_owned())
 }
@@ -373,9 +379,15 @@ mod tests {
         assert!(drink(&mut d, vec2(580., 0.)).is_none());
         assert!(drink(&mut d, SPRING).is_some());
         assert_eq!(d.stats.thirst, 12.);
+        d.bag[56] = crate::items::Stack {
+            id: crate::items::CANTEEN,
+            n: 1,
+            reforges: 2,
+            ..Default::default()
+        };
         d.player = SPRING + vec2(90., 0.);
         assert!(drink(&mut d, SPRING).is_some());
-        assert_eq!(d.stats.thirst, 100.);
+        assert_eq!(d.bag[56].drinks(), 5);
         assert!(d.water.blocked(SPRING));
     }
     #[test]

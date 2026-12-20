@@ -10,6 +10,7 @@ pub enum Overlay {
     Keys(Option<Bind>),
     Guide(Journal),
     Sizes,
+    Statement,
 }
 pub enum Action {
     Stay,
@@ -63,6 +64,11 @@ impl Overlay {
                     return Close;
                 }
             }
+            Self::Statement => {
+                if hit(DONE) {
+                    return Close;
+                }
+            }
             Self::Keys(slot) => {
                 if hit(DONE) {
                     return Close;
@@ -95,6 +101,13 @@ impl Overlay {
                     ),
                 )
             }
+            Self::Statement => (
+                u.tr("声明", "Notice"),
+                u.tr(
+                    "作者：哔哩哔哩 黑山大叔\n本游戏免费发布，禁止售卖。",
+                    "Author: Bilibili 黑山大叔\nThis game is free to publish and may not be sold.",
+                ),
+            ),
             Self::Keys(slot) => {
                 let names = if d.en {
                     [
@@ -174,6 +187,12 @@ impl Overlay {
             _ => unreachable!(),
         };
         u.text(title, vec2(310., 92.), 27, GOLD, 260.);
-        u.text(desc, vec2(776., 92.), 18, MINT, 628.);
+        if matches!(self, Self::Statement) {
+            for (i, line) in desc.split('\n').enumerate() {
+                u.text(line, vec2(640., 260. + i as f32 * 42.), 24, PAPER, 820.);
+            }
+        } else {
+            u.text(desc, vec2(776., 92.), 18, MINT, 628.);
+        }
     }
 }

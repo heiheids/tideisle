@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "tideisle"
-version = "0.18.21"
+version = "0.18.25"
 dependencies = [
  "crc32fast",
  "getrandom",

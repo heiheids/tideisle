@@ -1,7 +1,7 @@
 //! 熔炉的物品和进度属于建筑。输入 0..6，煤 6，输出 7..13。
 //! 旧档只有 out/start，反序列化后接着加工，避免重复扣料。
 use super::*;
-const SECONDS: f32 = 8.;
+const SECONDS: f32 = 3.;
 pub(super) const TAKE: Rect = Rect::new(980., 529., 210., 46.);
 const FUEL: usize = 6;
 const OUTPUT: usize = 7;
@@ -151,8 +151,8 @@ pub(super) fn draw(inv: &Inventory, d: &Island, k: usize, u: &Ui) {
     }
     u.text(
         u.tr(
-            "每炉耗煤 ×1 · 8 秒 · 离开后继续熔炼",
-            "1 coal / 8s · Continues while away",
+            "每件耗煤 ×1 · 3 秒 · 离开后继续熔炼",
+            "1 coal per item / 3s · Continues while away",
         ),
         vec2(965., 500.),
         17,

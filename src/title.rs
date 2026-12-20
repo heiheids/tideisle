@@ -16,12 +16,23 @@ pub enum Choice {
     Settings,
     Guide,
     Quit,
+    Statement,
 }
 use Choice::*;
 const ROWS: [Choice; 8] = [
     Resume, New, Saves, Characters, Online, Settings, Guide, Quit,
 ];
 // 首页的单色像素图标：三角、船、档案、齿轮、书、门。
+const STATEMENT_SIZE: Vec2 = vec2(138., 34.);
+fn statement_rect() -> Rect {
+    let b = crate::viewport::bounds();
+    Rect::new(
+        b.x + 10.,
+        b.y + b.h - STATEMENT_SIZE.y - 10.,
+        STATEMENT_SIZE.x,
+        STATEMENT_SIZE.y,
+    )
+}
 const SIGNS: [[u8; 8]; 8] = [
     [64, 96, 120, 126, 126, 120, 96, 64],
     [8, 24, 58, 122, 251, 8, 255, 126],
@@ -43,6 +54,9 @@ pub struct Title {
 }
 impl Title {
     pub fn update(&mut self, c: &Controls, saves: bool) -> Option<Choice> {
+        if c.pressed && statement_rect().contains(c.pointer) {
+            return Some(Statement);
+        }
         let count = if saves { 8 } else { 7 };
         self.focus = self.focus.min(count - 1);
         if c.pointer != self.pointer || c.pressed {
@@ -174,6 +188,7 @@ impl Title {
                 );
             }
         }
+        u.button(statement_rect(), u.tr("声明", "Notice"), false);
         u.text(
             if crate::ui::touch_hints() {
                 u.tr("轻点选项开始", "Tap an option to begin")

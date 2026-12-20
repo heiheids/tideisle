@@ -25,17 +25,16 @@ fn mood(d: &Island) -> usize {
     }
 }
 impl Conductor {
-    /// 每轮三首各播一次。跨轮不连播同曲，战斗打断后保留本轮未播曲目。
+    /// 休闲音乐使用一个三曲队列。每一轮固定播放 0、1、2 各一次，
+    /// 起始位置随机，轮次之间也不会连续从同一首开始。
     fn next_leisure(&mut self) -> usize {
         if self.leisure.is_empty() {
-            let first = match self.last[0] {
-                None => macroquad::rand::gen_range(0, 3),
-                Some(last) => (last + macroquad::rand::gen_range(1, 3)) % 3,
-            };
-            let second = (first + macroquad::rand::gen_range(1, 3)) % 3;
-            self.leisure.extend([3 - first - second, second, first]);
+            let start = self.last[0]
+                .map(|last| (last + macroquad::rand::gen_range(1, 3)) % 3)
+                .unwrap_or_else(|| macroquad::rand::gen_range(0, 3));
+            self.leisure = (0..3).map(|offset| (start + offset) % 3).collect();
         }
-        self.leisure.pop().unwrap()
+        self.leisure.remove(0)
     }
     // 战斗立即抢占。脱战淡出 3 秒，再留 11 秒静默。中途再次进入战斗会立即打破静默。
     fn step(&mut self, mode: usize, dt: f32) {
@@ -144,26 +143,23 @@ impl Player {
         }
         let duck = 1. - self.remaining.min(1.) * 0.86;
         let volume = duck * self.state.gain * d.settings.music.min(4) as f32 * 0.105;
-        if old != next
-            && let Some(i) = old
-            && let Some(s) = &self.bank[i]
-        {
-            stop_sound(s);
-        }
-        if let Some(i) = next
-            && let Some(s) = &self.bank[i]
-        {
-            if old != next {
+        if old != next {
+            if let Some(sound) = old.and_then(|i| self.bank.get(i).and_then(Option::as_ref)) {
+                stop_sound(sound);
+            }
+            if let Some(sound) = next.and_then(|i| self.bank.get(i).and_then(Option::as_ref)) {
                 play_sound(
-                    s,
+                    sound,
                     PlaySoundParams {
                         looped: false,
                         volume,
                     },
                 );
-            } else if volume != self.volume {
-                set_sound_volume(s, volume);
             }
+        } else if let Some(sound) = next.and_then(|i| self.bank.get(i).and_then(Option::as_ref))
+            && volume != self.volume
+        {
+            set_sound_volume(sound, volume);
         }
         self.volume = volume;
     }

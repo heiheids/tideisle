@@ -1,6 +1,6 @@
 # Tide Isle · 潮生岛
 
-[简体中文](README.md) · English | **v0.18.21** · Windows / Android · [GPL-3.0-only](LICENSE)
+[简体中文](README.md) · English | **v0.18.25** · Windows / Android · [GPL-3.0-only](LICENSE)
 
 ![Island landscape in Tide Isle](assets/title.png)
 
@@ -10,7 +10,7 @@ Shake a tree for your first branch, build a workbench, then launch a raft and ch
 - **Set sail.** Mark villages and ore deposits on your chart. Watch the seasons, tides and daylight as you prepare for a dungeon expedition.
 - **Play together.** Up to eight players including the host. Use the same game version (protocol 24) on a trusted LAN.
 
-## Automatic LAN address copying in v0.18.21
+## Automatic LAN address copying in v0.18.25
 
 When you start hosting from the title screen or in game, the game copies your LAN address (`IPv4:port`) and displays “Address copied to clipboard”. Friends can paste the address to join. Share the password separately.
 
@@ -25,7 +25,7 @@ When you start hosting from the title screen or in game, the game copies your LA
 - The roster lives in `characters.json` in the saves directory. Inventory, equipment and progress stay with each character on each island. Deleting a character removes access to their personal items. Islands and shared chests remain.
 - Open **LAN game**. On the left, pick a save and character and set a password of 6–32 printable ASCII characters without spaces. On the right, enter the host's LAN IPv4 address (optional `:38645`), password and character. The host can check the local address and approve requests under **LAN** in the upper right. Visitor progress stays on the host island.
 - The hotbar shows remaining drinks. Keep the empty canteen selected and right-click nearby fresh water to refill it.
-- Right-click a furnace and drag materials and coal into the six input slots and one fuel slot. You can also use `Shift + right-click`. Each batch takes 8 seconds and one coal. Smelting continues after closing the panel and pauses when the six output slots have no room.
+- Right-click a furnace and drag materials and coal into the six input slots and one fuel slot. You can also use `Shift + right-click`. Each item takes 3 seconds and one coal. Smelting continues after closing the panel and pauses when the six output slots have no room.
 
 ## Your first workbench
 
@@ -74,3 +74,27 @@ Keep the patched engines in `vendor/`. For bug reports, include the platform, ve
 ## License
 
 Original code, documentation and original assets are licensed under the [GNU General Public License, version 3 only](LICENSE). You may use, modify and redistribute them under its terms. If you distribute binaries, provide corresponding source as required by GPLv3. Third-party components retain their own licenses; see [third-party notices](THIRD_PARTY.md).
+
+
+## v0.18.25 Furnace and background music
+
+- Each furnace item takes 3 seconds. The layout remains six input slots, one coal slot and six output slots.
+- Leisure background music now uses a guaranteed three-track rotation. Each round plays tracks 0, 1 and 2 once.
+
+
+## v0.18.25 Lighting, eating and notice
+
+- Torch and floating lantern ranges are now four times larger.
+- Food and water require the cursor to be over the character for right-click use. Hotbar keys can use them directly. Below 30%, misplaced clicks show a guidance message.
+- The title screen now has a notice button at the lower left. The author is 哔哩哔哩 黑山大叔. The game is free to distribute and may not be sold.
+
+
+## v0.18.25 Notice button position
+
+- The title screen notice button is anchored to the lower-left corner with 10 pixels of left and bottom spacing.
+
+
+## v0.18.25 In-game help and gameplay guides
+
+- The Island Guide now matches the current right-click eating, hotbar use, empty canteen, lighting, LAN hosting and settings behavior.
+- Added a complete [Chinese gameplay guide](GUIDE.zh-CN.md) and [English gameplay guide](GUIDE.en.md).

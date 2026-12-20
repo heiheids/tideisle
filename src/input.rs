@@ -175,6 +175,12 @@ impl View {
         let pointer = self.project(Vec2::from(mouse_position()));
         let inside = crate::viewport::centered(self.size).contains(pointer);
         let held = inside && is_mouse_button_down(MouseButton::Left);
+        let hot = ACTIONS[Slot1 as usize..=Slot8 as usize]
+            .iter()
+            .position(|&s| press(s));
+        let hot_held = ACTIONS[Slot1 as usize..=Slot8 as usize]
+            .iter()
+            .position(|&s| down(s));
         Controls {
             teleport: None,
             creative_item: None,
@@ -194,9 +200,8 @@ impl View {
             no_follow: false,
             right_held: inside && is_mouse_button_down(MouseButton::Right),
             wheel: if inside { mouse_wheel().1 } else { 0. },
-            hot: ACTIONS[Slot1 as usize..=Slot8 as usize]
-                .iter()
-                .position(|&s| press(s)),
+            hot,
+            hot_held,
             back: is_key_pressed(KeyCode::Escape),
             raw: get_last_key_pressed(),
             bag: press(Bag),
@@ -253,6 +258,8 @@ pub struct Controls {
     pub axis: Vec2,
     pub back: bool,
     pub hot: Option<usize>,
+    #[serde(default)]
+    pub hot_held: Option<usize>,
     pub bag: bool,
     pub sweep: bool,
     pub pack: bool,
