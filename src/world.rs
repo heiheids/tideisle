@@ -841,7 +841,7 @@ fn migrate_v6_on_disk_keeps_old_coast() {
     let file = old.join(format!("{id}.json"));
     let bytes = serde_json::to_vec(&value).unwrap();
     fs::write(&file, &bytes).unwrap();
-    save::import_old(&new, 6);
+    save::import_old(&new, &old, 6).unwrap();
     let mut d = save::load(&new, id).unwrap();
     let mut coast = d.world.isles[..24].to_vec();
     for s in &mut coast {
@@ -877,8 +877,10 @@ fn migrate_v6_on_disk_keeps_old_coast() {
     assert_eq!(d.name, "岛主");
     assert_eq!(fs::read(&file).unwrap(), bytes);
     fs::remove_file(file).unwrap();
-    fs::remove_file(new.join(format!("{id}.json"))).unwrap();
-    for dir in [old, new, root] {
+    let folder=new.join(save::list(&new)[0].name.clone());
+    fs::remove_file(folder.join("island.json")).unwrap();
+    fs::remove_file(folder.join("world.id")).unwrap();
+    for dir in [folder,old, new, root] {
         fs::remove_dir(dir).unwrap();
     }
 }

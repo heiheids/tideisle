@@ -225,14 +225,15 @@ async fn main() {
         || seasons
         || std::env::args().any(|a| a == "--preview");
     let dir = save::folder();
-    if !preview {
-        for version in (3..=17).rev() {
-            save::import_old(&dir, version);
-        }
-    }
+    // 预览不能触碰玩家数据。迁移失败时不创建空角色册，以免覆盖旧身份。
+    let storage_error = !preview && save::prepare(&dir).is_err();
     use profiles::{After, Page as FrontPage};
     let mut entries = if preview { vec![] } else { save::list(&dir) };
-    let mut front = if preview {
+    let mut front = if storage_error {
+        let mut f = profiles::Front::default();
+        f.failed = true;
+        f
+    } else if preview {
         profiles::Front::demo()
     } else {
         profiles::Front::open(&dir, &entries)
@@ -1811,6 +1812,9 @@ async fn main() {
             }
         }
         match event {
+            Event::OpenFolder(selected) => {
+                panels.error = save::open_location(&dir, selected, g.data.en).is_err();
+            }
             Event::Import | Event::Export(_) => {
                 let export = match event {
                     Event::Export(id) => Some(id),
@@ -2041,6 +2045,14 @@ async fn main() {
                     || front.page != FrontPage::Closed
                     || hub.screen != pause::Screen::Closed,
             );
+            if storage_error
+                && page.is_none()
+                && front.page == FrontPage::Closed
+                && overlay.is_none()
+            {
+                u.boxy(Rect::new(396., 605., 839., 66.), ui::INK);
+                u.text(u.tr("存档目录不可写或迁移失败，请检查权限和空间后重启。旧档已保留。","Save setup failed. Check permissions and free space, then restart. Old files are intact."),vec2(815.,638.),18,ui::GOLD,805.);
+            }
             None
         } else {
             world_view.activate();

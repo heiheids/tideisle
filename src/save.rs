@@ -12,7 +12,6 @@ use crate::{
 use macroquad::prelude::Vec2;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -407,44 +406,36 @@ pub struct Entry {
     pub time: f32,
 }
 
-pub fn folder() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("TideIsle")
-        .join("v18")
+mod storage;
+mod names;
+mod location;
+pub use location::open_location;
+
+pub(crate) fn default_title(en:bool)->&'static str{
+    if en {"New World"}else{"新的世界"}
 }
+pub use storage::{folder, prepare};
+use storage::{legacy_paths, slot};
 
 /// 只从旧目录读入。任一 v18 快照已存在就跳过，绝不覆盖较新的进度。
-pub fn import_old(dir: &Path, version: u8) {
+pub(crate) fn import_old(dir: &Path, old: &Path, version: u8) -> io::Result<()> {
     if !(3..VERSION).contains(&version) {
-        return;
+        return Ok(());
     }
-    let old = dir.with_file_name(format!("v{version}"));
-    let Ok(files) = fs::read_dir(&old) else {
-        return;
-    };
-    for id in files
-        .flatten()
-        .filter_map(|f| f.path().file_stem()?.to_str()?.parse::<u64>().ok())
-        .collect::<BTreeSet<_>>()
-    {
-        if marker(dir, id, "deleted").exists() || paths(dir, id).iter().any(|p| p.exists()) {
+    for id in storage::legacy_ids(old)? {
+        if marker(dir, id, "deleted").try_exists()? || slot(dir, id).try_exists()? {
             continue;
         }
         // 高版本的删除记录也要迁移，否则随后导入更早的备份会让旧岛复活。
-        if marker(&old, id, "deleted").exists() {
-            if fs::create_dir_all(dir).is_ok() {
-                let _ = fs::File::create(marker(dir, id, "deleted"));
-            }
+        if old.join(format!("{id}.deleted")).try_exists()? {
+            mark_deleted(dir, id)?;
             continue;
         }
-        for p in paths(&old, id) {
-            let Some(mut d) = fs::read(p)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Island>(&b).ok())
-            else {
+        for p in legacy_paths(old, id) {
+            if !p.try_exists()? {
+                continue;
+            }
+            let Ok(mut d) = serde_json::from_slice::<Island>(&fs::read(&p)?) else {
                 continue;
             };
             if d.version != version || d.id != id {
@@ -456,7 +447,7 @@ pub fn import_old(dir: &Path, version: u8) {
             if version <= 10 {
                 d.world.remove_old_stumps();
             }
-            d.spirit |= marker(&old, id, "spirit").exists();
+            d.spirit |= old.join(format!("{id}.spirit")).try_exists()?;
             for (p, s) in d.legacy_drops.drain(..) {
                 d.loot.push(crate::loot::Drop::new(p, s, d.time));
             }
@@ -536,14 +527,25 @@ pub fn import_old(dir: &Path, version: u8) {
             for site in &mut d.world.built {
                 convert(&mut site.chest);
             }
-            if valid(&d) && store(dir, &d).is_ok() {
+            if valid(&d) {
+                store(dir, &d)?;
+                // 转换格式也保留游玩顺序，避免启动时把多年前的世界排到最前面。
+                fs::OpenOptions::new()
+                    .write(true)
+                    .open(&paths(dir, id)[0])?
+                    .set_modified(fs::metadata(&p)?.modified()?)?;
                 break;
             }
         }
     }
+    Ok(())
 }
+
 fn paths(dir: &Path, id: u64) -> [PathBuf; 3] {
-    EXTENSIONS.map(|ext| dir.join(format!("{id}.{ext}")))
+    snapshot_paths(&slot(dir,id))
+}
+fn snapshot_paths(root:&Path)->[PathBuf;3]{
+    EXTENSIONS.map(|ext| root.join(format!("island.{ext}")))
 }
 
 /// 同一时钟刻度内连续创建也不重号。即使主档损坏，已有快照仍占用该 ID。
@@ -560,9 +562,7 @@ pub fn new_id(dir: &Path) -> u64 {
             .compare_exchange(last, id, Ordering::Relaxed, Ordering::Relaxed)
             .is_ok()
             && !marker(dir, id, "deleted").exists()
-            && !marker(dir, id, "spirit").exists()
-            && !album::folder(dir, id).exists()
-            && !paths(dir, id).iter().any(|p| p.exists())
+            && !slot(dir, id).exists()
         {
             return id;
         }
@@ -717,9 +717,13 @@ fn snapshot(dir: &Path, id: u64) -> Option<(Island, PathBuf)> {
     if marker(dir, id, "deleted").exists() {
         return None;
     }
-    paths(dir, id).into_iter().find_map(|p| {
+    let root=names::index(dir).ok()?.remove(&id)?;
+    snapshot_at(&root,id)
+}
+fn snapshot_at(root:&Path,id:u64)->Option<(Island,PathBuf)>{
+    snapshot_paths(root).into_iter().find_map(|p| {
         read(&p, id).map(|mut d| {
-            d.spirit |= marker(dir, id, "spirit").exists();
+            d.spirit |= root.join("spirit").exists();
             (d, p)
         })
     })
@@ -735,23 +739,10 @@ pub fn load(dir: &Path, id: u64) -> Option<Island> {
 
 /// 按实际快照的落盘时间排序，而非游戏时长；恢复档也只显示一次。
 pub fn list(dir: &Path) -> Vec<Entry> {
-    let Ok(files) = fs::read_dir(dir) else {
-        return vec![];
-    };
-    let ids: BTreeSet<u64> = files
-        .flatten()
-        .filter_map(|f| {
-            let p = f.path();
-            if !EXTENSIONS.contains(&p.extension()?.to_str()?) {
-                return None;
-            }
-            p.file_stem()?.to_str()?.parse().ok()
-        })
-        .collect();
-    let mut rows: Vec<_> = ids
-        .into_iter()
-        .filter_map(|id| {
-            let (d, p) = snapshot(dir, id)?;
+    let mut rows: Vec<_> = names::index(dir).unwrap_or_default().into_iter()
+        .filter_map(|(id,root)| {
+            if marker(dir,id,"deleted").exists(){return None;}
+            let (d,p)=snapshot_at(&root,id)?;
             let stamp = fs::metadata(p)
                 .and_then(|m| m.modified())
                 .unwrap_or(UNIX_EPOCH);
@@ -780,24 +771,16 @@ pub fn store(dir: &Path, d: &Island) -> io::Result<()> {
             "invalid v18 island",
         ));
     }
-    if marker(dir, d.id, "deleted").exists() || (!d.spirit && marker(dir, d.id, "spirit").exists())
-    {
-        return Err(io::ErrorKind::PermissionDenied.into());
+    if marker(dir,d.id,"deleted").try_exists()?{return Err(io::ErrorKind::PermissionDenied.into());}
+    let root=match names::index(dir)?.remove(&d.id){Some(root)=>root,None=>names::create(dir,d)?};
+    let [current,tmp,backup]=snapshot_paths(&root);
+    let seal=root.join("spirit");
+    if seal.try_exists()? {
+        if !d.spirit{return Err(io::ErrorKind::PermissionDenied.into());}
+        if read(&current,d.id).is_some_and(|saved|saved.spirit){return Ok(())}
     }
-    // 已封存的存档只读。观战结束或退出程序时不轮换备份，也不修改排序时间。
-    if d.spirit
-        && marker(dir, d.id, "spirit").exists()
-        && read(&paths(dir, d.id)[0], d.id).is_some_and(|saved| saved.spirit)
-    {
-        return Ok(());
-    }
-    let bytes = serde_json::to_vec(d)?;
-    fs::create_dir_all(dir)?;
-    // 即使主文件损坏，恢复旧备份时也不能跳过极限模式死亡状态。
-    if d.spirit {
-        fs::File::create(marker(dir, d.id, "spirit"))?.sync_all()?;
-    }
-    let [current, tmp, backup] = paths(dir, d.id);
+    let bytes=serde_json::to_vec(d)?;
+    if d.spirit{fs::File::create(seal)?.sync_all()?;}
     // 上次若在轮换中断，先保住唯一有效的临时快照，再复用临时文件名。
     let mut rotate = read(&current, d.id).is_some();
     if !rotate && read(&tmp, d.id).is_some() {
@@ -815,22 +798,38 @@ pub fn store(dir: &Path, d: &Island) -> io::Result<()> {
 }
 
 fn marker(dir: &Path, id: u64, kind: &str) -> PathBuf {
-    dir.join(format!("{id}.{kind}"))
+    if kind == "deleted" {
+        dir.join(".deleted").join(id.to_string())
+    } else {
+        slot(dir, id).join(kind)
+    }
+}
+fn mark_deleted(dir: &Path, id: u64) -> io::Result<()> {
+    fs::create_dir_all(dir.join(".deleted"))?;
+    fs::File::create(marker(dir, id, "deleted"))?.sync_all()
 }
 /// 仅删除选中编号的快照。空标记防止启动迁移把旧目录同名存档重新导入。
 pub fn delete(dir: &Path, id: u64) -> io::Result<()> {
     if id == 0 {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let [current, tmp, backup] = paths(dir, id);
-    for p in [tmp, backup, current, marker(dir, id, "spirit")] {
+    // 先记录删除状态，避免中断后从旧快照复活。相册和其他用户文件保留。
+    let root=names::index(dir)?.remove(&id).ok_or(io::ErrorKind::NotFound)?;
+    mark_deleted(dir,id)?;
+    let [current,tmp,backup]=snapshot_paths(&root);
+    for p in [tmp,backup,current,root.join("spirit")] {
         if let Err(e) = fs::remove_file(p)
             && e.kind() != io::ErrorKind::NotFound
         {
             return Err(e);
         }
     }
-    fs::File::create(marker(dir, id, "deleted"))?.sync_all()
+    // 相册在删除世界后也可保留，保留编号可避免导入覆盖它。
+    if !root.join("album").try_exists()?{
+        let _=fs::remove_file(root.join(names::ID_FILE));
+        let _=fs::remove_dir(root);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -893,10 +892,10 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("next_shell");
-        let file = paths(&old, d.id)[0].clone();
+        let file = legacy_paths(&old, d.id)[0].clone();
         let bytes = serde_json::to_vec(&v).unwrap();
         fs::write(&file, &bytes).unwrap();
-        import_old(&dir, 10);
+        import_old(&dir, &old, 10).unwrap();
         let mut a = load(&dir, d.id).unwrap();
         assert_eq!(a.world.nodes.len(), 1);
         assert_eq!(a.world.nodes[0].kind, 9);
@@ -937,10 +936,10 @@ mod tests {
         for a in v["wild"]["animals"].as_array_mut().unwrap() {
             a.as_object_mut().unwrap().remove("stun");
         }
-        let file = paths(&old, d.id)[0].clone();
+        let file = legacy_paths(&old, d.id)[0].clone();
         let bytes = serde_json::to_vec(&v).unwrap();
         fs::write(&file, &bytes).unwrap();
-        import_old(&dir, 9);
+        import_old(&dir, &old, 9).unwrap();
         let mut a = load(&dir, d.id).unwrap();
         assert_eq!((a.heavy_until, a.others[0].heavy_until), (0., 0.));
         a.heavy_until = 3.;
@@ -968,11 +967,11 @@ mod tests {
             .unwrap()
             .truncate(23);
         let bytes = serde_json::to_vec(&value).unwrap();
-        let file = paths(&old, id)[2].clone();
+        let file = legacy_paths(&old, id)[2].clone();
         fs::write(&file, &bytes).unwrap();
-        fs::write(marker(&old, id, "spirit"), []).unwrap();
-        fs::write(marker(&old, id + 1, "deleted"), []).unwrap();
-        import_old(&dir, 8);
+        fs::write(old.join(format!("{id}.spirit")), []).unwrap();
+        fs::write(old.join(format!("{}.deleted", id + 1)), []).unwrap();
+        import_old(&dir, &old, 8).unwrap();
         let a = load(&dir, id).unwrap();
         assert!(a.spirit && !a.settings.snap);
         assert_eq!(a.settings.keys, d.settings.keys);
@@ -993,9 +992,9 @@ mod tests {
         for k in ["rules", "seed", "spirit", "combat_until"] {
             value.as_object_mut().unwrap().remove(k);
         }
-        let file = paths(&old, id)[0].clone();
+        let file = legacy_paths(&old, id)[0].clone();
         fs::write(&file, serde_json::to_vec(&value).unwrap()).unwrap();
-        import_old(&dir, 7);
+        import_old(&dir, &old, 7).unwrap();
         let mut a = load(&dir, id).unwrap();
         assert_eq!(a.rules, crate::rules::Mode::Survival);
         assert_eq!(a.world.nodes.len(), d.world.nodes.len());
@@ -1012,11 +1011,12 @@ mod tests {
         assert!(store(&dir, &d).is_err());
         fs::write(tmp, b"partial").unwrap();
         delete(&dir, id).unwrap();
-        import_old(&dir, 7);
+        import_old(&dir, &old, 7).unwrap();
         assert!(
             list(&dir).is_empty() && paths(&dir, id).iter().all(|p| !p.exists()) && file.exists()
         );
         fs::remove_file(marker(&dir, id, "deleted")).unwrap();
+        fs::remove_dir(dir.join(".deleted")).unwrap();
         fs::remove_file(file).unwrap();
         for p in [old, dir, root] {
             fs::remove_dir(p).unwrap();
@@ -1130,6 +1130,7 @@ mod tests {
         let mut a = island(&dir);
         store(&dir, &a).unwrap();
         let b = new_id(&dir);
+        fs::create_dir(slot(&dir, b)).unwrap();
         fs::copy(&paths(&dir, a.id)[0], &paths(&dir, b)[0]).unwrap();
         assert!(load(&dir, b).is_none());
         a.bag.pop();
@@ -1172,8 +1173,8 @@ fn v14_machine_stock_and_excess_survive_first_import() {
         old_data.as_object_mut().unwrap().remove(name);
     }
     let bytes = serde_json::to_vec(&old_data).unwrap();
-    fs::write(&paths(&old, d.id)[0], &bytes).unwrap();
-    import_old(&dir, 14);
+    fs::write(&legacy_paths(&old, d.id)[0], &bytes).unwrap();
+    import_old(&dir, &old, 14).unwrap();
     let loaded = load(&dir, d.id).unwrap();
     assert_eq!(loaded.marks, d.marks);
     let u = &loaded.world.factory.units[0];
@@ -1181,7 +1182,7 @@ fn v14_machine_stock_and_excess_survive_first_import() {
     assert_eq!((u.lube, u.oil, u.fuel), (stack(LUBE, 99), 62., 71.));
     assert_eq!(u.returns, [stack(18, 12)]);
     assert!(u.output.is_empty());
-    assert_eq!(fs::read(&paths(&old, d.id)[0]).unwrap(), bytes);
+    assert_eq!(fs::read(&legacy_paths(&old, d.id)[0]).unwrap(), bytes);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1223,8 +1224,8 @@ fn v15_tray_contents_and_occupied_dungeon_survive_upgrade() {
     let legacy = dungeon::Plan::legacy(&isle, 0);
     d.player = ruins::at(&d.world, gate).unwrap().offset + legacy.start;
     let bytes = serde_json::to_vec(&d).unwrap();
-    fs::write(&paths(&old, d.id)[0], &bytes).unwrap();
-    import_old(&dir, 15);
+    fs::write(&legacy_paths(&old, d.id)[0], &bytes).unwrap();
+    import_old(&dir, &old, 15).unwrap();
     let mut x = load(&dir, d.id).unwrap();
     let u = &x.world.factory.units[0];
     assert_eq!(u.plants[0].crop, 13);
@@ -1234,7 +1235,7 @@ fn v15_tray_contents_and_occupied_dungeon_survive_upgrade() {
     ruins::renew(&mut x, id);
     let room = ruins::at(&x.world, x.player).unwrap();
     assert!(room.plan.cave.is_some() && room.fits(x.player));
-    assert_eq!(fs::read(&paths(&old, d.id)[0]).unwrap(), bytes);
+    assert_eq!(fs::read(&legacy_paths(&old, d.id)[0]).unwrap(), bytes);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1253,8 +1254,8 @@ fn import_v17_without_new_fields_then_roundtrip_seeds_and_scale() {
     v["settings"].as_object_mut().unwrap().remove("ui_scale");
     v["settings"].as_object_mut().unwrap().remove("view_range");
     let bytes = serde_json::to_vec(&v).unwrap();
-    fs::write(&paths(&old, d.id)[0], &bytes).unwrap();
-    import_old(&dir, 17);
+    fs::write(&legacy_paths(&old, d.id)[0], &bytes).unwrap();
+    import_old(&dir, &old, 17).unwrap();
     let mut x = load(&dir, d.id).unwrap();
     assert_eq!(x.settings.ui_scale, Settings::default().ui_scale);
     assert_eq!(x.settings.view_range, 0);
@@ -1278,7 +1279,7 @@ fn import_v17_without_new_fields_then_roundtrip_seeds_and_scale() {
     assert!(valid(&loaded));
     assert_eq!(loaded.settings.ui_scale, 2);
     assert_eq!(loaded.settings.view_range, 2);
-    assert_eq!(fs::read(&paths(&old, d.id)[0]).unwrap(), bytes);
+    assert_eq!(fs::read(&legacy_paths(&old, d.id)[0]).unwrap(), bytes);
     fs::remove_dir_all(root).unwrap();
 }
 

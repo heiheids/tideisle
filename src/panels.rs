@@ -26,6 +26,7 @@ pub enum Event {
     Delete(u64),
     Import,
     Export(u64),
+    OpenFolder(Option<u64>),
     Route(bool),
     New,
     Help,
@@ -53,6 +54,7 @@ const fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect { x, y, w, h }
 }
 const FRAME: Rect = rect(144., 46., 992., 628.);
+const FOLDER:Rect=rect(781.,68.,189.,44.);
 const CLOSE: Rect = rect(984., 68., 124., 44.);
 const HELP: Rect = rect(874., 600., 234., 48.);
 const SAVE: Rect = rect(640., 600., 222., 48.);
@@ -198,6 +200,7 @@ impl Panels {
                     self.notice = None;
                     self.error = false;
                 }
+                if hit(FOLDER){return Event::OpenFolder(self.selected.filter(|id|entries.iter().any(|e| e.id==*id)));}
                 if hit(IMPORT) {
                     return Event::Import;
                 }
@@ -301,10 +304,8 @@ impl Panels {
                         "Check the file path and permissions",
                     ),
                     None if self.error => ui.tr("文件操作失败", "File error"),
-                    None => ui.tr(
-                        "选择存档以加载或导出，也可导入 ZIP",
-                        "Select an island to load or export, or import a ZIP",
-                    ),
+                    None if self.selected.is_some()=>ui.tr("选中后可加载或导出","Load or export the selected save"),
+                    None=>ui.tr("请选择存档，或导入 ZIP","Select a save or import a ZIP"),
                 },
             ),
         };
@@ -312,7 +313,10 @@ impl Panels {
         ui.boxy(FRAME, BOARD);
         ui.icon(icon, vec2(204., 90.), 52.);
         ui.text(title, vec2(326., 90.), 30, GOLD, 180.);
-        if page != Page::Help || !self.book.searchable() {
+        if page==Page::Saves {
+            ui.text(sub,vec2(596.,90.),17,MINT,345.);
+            ui.button(FOLDER,ui.tr("打开存档位置","Open save folder"),false);
+        }else if page != Page::Help || !self.book.searchable() {
             ui.text(sub, vec2(710., 90.), 18, MINT, 488.);
         }
         ui.button(
@@ -802,12 +806,14 @@ mod tests {
             .collect();
         let mut hit = |d: &mut Island, r| p.update(Page::Saves, d, &entries, &click(r));
         assert_eq!(hit(&mut d, CLOSE), Event::Close);
+        assert_eq!(hit(&mut d,FOLDER),Event::OpenFolder(None));
         assert_eq!(hit(&mut d, IMPORT), Event::Import);
         assert_eq!(hit(&mut d, EXPORT), Event::None);
         assert_eq!(hit(&mut d, NEW), Event::New);
         assert_eq!(hit(&mut d, NEXT), Event::None);
         assert_eq!(hit(&mut d, slot(0)), Event::None);
         assert_eq!(hit(&mut d, slot(0)), Event::None);
+        assert_eq!(hit(&mut d,FOLDER),Event::OpenFolder(Some(6)));
         assert_eq!(hit(&mut d, LOAD), Event::Load(6));
         assert_eq!(hit(&mut d, EXPORT), Event::Export(6));
         assert_eq!(hit(&mut d, DELETE), Event::None);

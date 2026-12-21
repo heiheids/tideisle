@@ -616,7 +616,8 @@ fn chests_are_independent_and_planted_tree_finishes_after_reload() {
     let mut loaded = scene();
     loaded.data = save::load(&dir, g.data.id).unwrap();
     assert_eq!(dir.parent(), Some(root.as_path()));
-    std::fs::remove_file(dir.join(format!("{}.json", g.data.id))).unwrap();
+    assert!(dir.join("青禾/island.json").is_file());
+    std::fs::remove_dir_all(dir.join("青禾")).unwrap();
     std::fs::remove_dir(&dir).unwrap();
     assert_eq!(loaded.data.world.built[0].chest[99], stack);
     assert_eq!(loaded.data.world.built[1].chest[99], Stack::default());
@@ -728,8 +729,8 @@ fn shared_world_private_inventory_and_survival_round_trip() {
     assert_eq!(loaded.time, 40.);
     assert!(loaded.swap_hero(1));
     assert_eq!(count(&loaded.bag, 64), 1);
-    std::fs::remove_file(dir.join(format!("{id}.json"))).unwrap();
-    std::fs::remove_dir(dir).unwrap();
+    assert!(dir.join(d.slot_title()).join("island.json").is_file());
+    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn migrate_v3_once() {
@@ -756,22 +757,23 @@ fn migrate_v3_once() {
     let bytes = serde_json::to_vec(&value).unwrap();
     let file = old.join(format!("{id}.json"));
     fs::write(&file, &bytes).unwrap();
-    save::import_old(&new, 3);
+    save::import_old(&new, &old, 3).unwrap();
     let mut d = save::load(&new, id).unwrap();
     assert_eq!(d.version, 18);
     d.time = 555.;
     save::store(&new, &d).unwrap();
-    save::import_old(&new, 3);
+    save::import_old(&new, &old, 3).unwrap();
     assert_eq!(save::load(&new, id).unwrap().time, 555.);
     assert_eq!(fs::read(&file).unwrap(), bytes);
     for p in [
         file,
-        new.join(format!("{id}.json")),
-        new.join(format!("{id}.bak")),
+        new.join("海岛/island.json"),
+        new.join("海岛/island.bak"),
+        new.join("海岛/world.id"),
     ] {
         fs::remove_file(p).unwrap();
     }
-    for p in [old, new, dir] {
+    for p in [new.join("海岛"),old, new, dir] {
         fs::remove_dir(p).unwrap();
     }
 }
@@ -1009,6 +1011,7 @@ fn return_to_saves_commits_only_on_request() {
     assert!(crate::persist(&mut g, &dir, false));
     assert_eq!(save::load(&dir, id).unwrap().coins, 25);
     save::delete(&dir, id).unwrap();
-    fs::remove_file(dir.join(format!("{id}.deleted"))).unwrap();
+    fs::remove_file(dir.join(".deleted").join(id.to_string())).unwrap();
+    fs::remove_dir(dir.join(".deleted")).unwrap();
     fs::remove_dir(dir).unwrap();
 }

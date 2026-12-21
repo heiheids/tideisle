@@ -1,6 +1,6 @@
 # Tide Isle · 潮生岛
 
-[简体中文](README.md) · English | **v0.18.25** · Windows / Android · [GPL-3.0-only](LICENSE)
+[简体中文](README.md) · English | **v0.18.27** · Windows / Android · [GPL-3.0-only](LICENSE)
 
 ![Island landscape in Tide Isle](assets/title.png)
 
@@ -9,6 +9,18 @@ Shake a tree for your first branch, build a workbench, then launch a raft and ch
 - **Settle in.** Grow crops, fish, cook, dig freshwater pools and reclaim land. Expand a workshop into a production line.
 - **Set sail.** Mark villages and ore deposits on your chart. Watch the seasons, tides and daylight as you prepare for a dungeon expedition.
 - **Play together.** Up to eight players including the host. Use the same game version (protocol 24) on a trusted LAN.
+
+## v0.18.27 Save folders
+
+- Each world has a folder named after its save, such as `Saves/New World/`. Numbered folders migrate automatically. `world.id` keeps characters linked to the correct world. Keep this file when copying a folder.
+- The default name follows the creation language. Name collisions add ` (2)`, ` (3)` and so on. Unsupported filename characters are replaced only on disk.
+- In **Load game**, choose **Open save folder** to browse the selected world or the entire `Saves` folder if nothing is selected. Windows opens File Explorer. On Android, browse private saves in the game and tap a file to save a copy.
+
+## v0.18.26 Right-click movement and portable saves
+
+- With food or a canteen selected, right-click the ground to walk or drag with the right button held to follow the pointer. Repeated clicks at low hunger or thirst show a hint without stopping movement. Hold right-click over your character to eat or drink.
+- Windows creates `Saves` beside the executable. Each `Saves/<save name>/` stores its own `island.json`, rotating `island.bak`, temporary `island.tmp` and `album` folder. Worlds with the same name have separate IDs. The shared character roster is `Saves/characters.json`.
+- On first launch, the game copies saves from `%LOCALAPPDATA%\TideIsle\v18` and checks earlier versions. It keeps the original files and skips existing world folders. Put the game in a writable location. Quit before copying the entire `Saves` folder with the executable.
 
 ## Automatic LAN address copying in v0.18.25
 
@@ -39,7 +51,7 @@ Choose **New game**. Stand by a regular tree and right-click three times, half a
 
 On Android, play in landscape. Move with the left stick, drag the attack button to aim and hold the pickup button to gather items. Open **More** to save or place objects. Pan the chart with one finger and pinch to zoom.
 
-Windows saves default to `%LOCALAPPDATA%\TideIsle\v18`. Android uses private app storage. Uninstalling removes those saves. Back up before upgrading or changing signing keys.
+Windows uses `Saves` next to the executable. Android uses `Saves` in private app storage. Uninstalling removes those saves. Back up before upgrading or changing signing keys.
 
 ## Build from source
 

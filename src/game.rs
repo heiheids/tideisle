@@ -82,6 +82,9 @@ pub struct Game {
     // 同一手势若已操作设施、取消动作或打开界面，必须先松开再跟随。
     #[serde(skip)]
     pub(crate) right_used: bool,
+    // 同一角色连续两次点地时才提示食用方式，不影响寻路。
+    #[serde(skip)]
+    pub(crate) meal_miss: Option<f32>,
     #[serde(skip)]
     pub(crate) shake_until: f64,
     /// 进食手势只在本次游戏内有效，随房主快照同步，不写进岛屿存档。

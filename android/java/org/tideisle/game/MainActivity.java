@@ -50,10 +50,21 @@ public final class MainActivity extends Activity {
             MainActivity a = current;
             if (a != null) a.setClipboardText(value);
         }
+        public void openSaveFolder(String path, boolean english) {
+            MainActivity a = current;
+            if (a != null) a.runOnUiThread(() -> {
+                if (!a.isDestroyed() && !a.isFinishing()) a.saveBrowser.show(new java.io.File(path), english);
+            });
+        }
         public android.content.res.AssetManager getAssets() {
             MainActivity a = current;
             return a == null ? null : a.getAssets();
         }
+    }
+    private final SaveBrowser saveBrowser = new SaveBrowser(this);
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == SaveBrowser.EXPORT) saveBrowser.finishExport(result, data);
     }
     private GameSurface game;
     private boolean fullscreen = true;

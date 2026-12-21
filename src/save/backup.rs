@@ -2,7 +2,9 @@
 mod archive;
 #[cfg(windows)]
 mod dialog;
-use super::{Island, album, load, marker, new_id, paths, valid};
+#[cfg(test)]
+use super::paths;
+use super::{Island, album, load, marker, new_id, valid};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -106,25 +108,28 @@ fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> 
     let original = d.id;
     let sealed = marker(dir, original, "spirit").try_exists()?;
     d.spirit |= sealed;
-    let mut occupied = sealed
-        || marker(dir, original, "deleted").try_exists()?
-        || album::folder(dir, original).try_exists()?;
-    for snapshot in paths(dir, original) {
-        occupied |= snapshot.try_exists()?;
-    }
+    let occupied = super::slot(dir, original).try_exists()?
+        || marker(dir, original, "deleted").try_exists()?;
     if occupied {
         d.seed.get_or_insert(original);
         d.id = new_id(dir);
     }
-    // 先独占主档再创建封存标记，避免并发导入抢先封存另一实例的主档。
+    // 先独占存档目录和主档再创建封存标记，避免并发导入抢先封存另一实例的主档。
     // JSON 本身也含只读状态，在标记写入前意外退出时依旧不可游玩。
     let body = serde_json::to_vec(&d)?;
-    let current = &paths(dir, d.id)[0];
-    write_new(current, &body)?;
+    let root = super::names::create(dir, &d)?;
+    let current = &super::snapshot_paths(&root)[0];
+    if let Err(err) = write_new(current, &body) {
+        let _ = fs::remove_file(root.join(super::names::ID_FILE));
+        let _ = fs::remove_dir(&root);
+        return Err(err);
+    }
     if d.spirit
         && let Err(err) = write_new(&marker(dir, d.id, "spirit"), &[])
     {
         let _ = fs::remove_file(current);
+        let _ = fs::remove_file(root.join(super::names::ID_FILE));
+        let _ = fs::remove_dir(&root);
         return Err(err);
     }
     if let Err(err) = album::restore(&album::folder(dir, d.id), &contents.photos) {
@@ -132,6 +137,8 @@ fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> 
             let _ = fs::remove_file(marker(dir, d.id, "spirit"));
         }
         let _ = fs::remove_file(current);
+        let _ = fs::remove_file(root.join(super::names::ID_FILE));
+        let _ = fs::remove_dir(&root);
         return Err(err);
     }
     Ok(if original == d.id {

@@ -30,8 +30,8 @@ fn v12_keeps_flags_and_separates_each_heroes_chart() {
     let hero = v["others"][0].as_object_mut().unwrap();
     hero.remove("marks");
     hero.remove("explored");
-    fs::write(&paths(&old, d.id)[0], serde_json::to_vec(&v).unwrap()).unwrap();
-    import_old(&dir, 12);
+    fs::write(&legacy_paths(&old, d.id)[0], serde_json::to_vec(&v).unwrap()).unwrap();
+    import_old(&dir, &old, 12).unwrap();
     let mut x = load(&dir, d.id).unwrap();
     assert!(x.world.digs.is_empty());
     assert_eq!(x.marks, d.marks);
@@ -137,11 +137,11 @@ fn v11_preserves_old_islands_and_moves_only_dungeon_positions_once() {
         loot: vec![Drop::new(SPAWN, stack(15, 1), d.time)],
         ..Default::default()
     });
-    let original = &paths(&old, d.id)[0];
+    let original = &legacy_paths(&old, d.id)[0];
     let bytes = serde_json::to_vec(&d).unwrap();
     fs::write(original, &bytes).unwrap();
 
-    import_old(&dir, 11);
+    import_old(&dir, &old, 11).unwrap();
     let mut migrated = load(&dir, d.id).expect("应能从 v11 原档迁移并回读");
     assert_eq!(
         (migrated.version, migrated.id, migrated.seed),
@@ -180,7 +180,7 @@ fn v11_preserves_old_islands_and_moves_only_dungeon_positions_once() {
     store(&dir, &migrated).unwrap();
     let snapshots = || paths(&dir, d.id).map(|p| fs::read(p).ok());
     let before = snapshots();
-    import_old(&dir, 11);
+    import_old(&dir, &old, 11).unwrap();
     assert_eq!(snapshots(), before);
     assert_eq!(list(&dir).len(), 1);
     assert_eq!(fs::read(original).unwrap(), bytes);

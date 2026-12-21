@@ -1,6 +1,6 @@
 # Tide Isle Gameplay Guide
 
-Version v0.18.25
+Version v0.18.27
 
 Tide Isle is a pixel-art survival sandbox. Build a base on the spawn island, craft tools, farm, fish, explore distant islands and dungeons, and work with other players over a local network.
 
@@ -35,7 +35,7 @@ Bindings, window size, interface scale and game view range can be changed in Gam
 
 ## Character, hunger and water
 
-Food and water can be used with right-click only when the cursor is over the character. Select food, place the cursor on the character and hold right-click. Release to cancel. Hotbar keys can use the selected food or canteen directly. Below 30% hunger or thirst, misplaced right-clicks show a position hint. An empty canteen must be refilled at fresh water. Sea water cannot be drunk.
+Food and water can be used with right-click only when the cursor is over the character. Select food, place the cursor on the character and hold right-click. Release to cancel. Hotbar keys can use the selected food or canteen directly. Below 30% hunger or thirst, repeated ground clicks show a hint without stopping movement. An empty canteen must be refilled at fresh water. Sea water cannot be drunk.
 
 ## First steps
 
@@ -71,4 +71,4 @@ Low tide exposes wet sand with sea products, shells and salt. Treasure Island ca
 
 ## Settings and save safety
 
-Settings include language, window size, interface scale, game view range, music volume, autosave, follow movement and key bindings. Leisure background music rotates through three tracks. Back up `%LOCALAPPDATA%\TideIsle\v18` before changing the installation or upgrading.
+Settings include language, window size, interface scale, game view range, music volume, autosave, follow movement and key bindings. Leisure background music rotates through three tracks. On Windows, each island has a folder named after the save under `Saves` beside the executable. Choose **Open save folder** to open the selected world’s folder or `Saves` when nothing is selected. Quit and back up the entire `Saves` folder, including the character roster and albums. Android keeps `Saves` in private app storage.

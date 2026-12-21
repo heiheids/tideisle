@@ -1,7 +1,7 @@
 [package]
 autobins = false
 name = "tideisle"
-version = "0.18.25"
+version = "0.18.27"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/heiheids/tideisle"
@@ -21,7 +21,7 @@ crc32fast = "1.5"
 image={version="0.24.9",default-features=false,features=["png"]}
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation"] }
 
 [[bin]]
 name = "tideisle"

@@ -197,9 +197,9 @@ mod tests {
         json["world"].as_object_mut().unwrap().remove("factory");
         json["drops"] = serde_json::json!([[SPAWN, stack(56, 1)]]);
         let bytes = serde_json::to_vec(&json).unwrap();
-        let file = &save::paths(&old, id)[0];
+        let file = &save::legacy_paths(&old, id)[0];
         fs::write(file, &bytes).unwrap();
-        save::import_old(&dir, 13);
+        save::import_old(&dir, &old, 13).unwrap();
         let x = save::load(&dir, id).unwrap();
         assert_eq!(x.version, save::VERSION);
         assert_eq!(x.bag[0], stack(4, 100));

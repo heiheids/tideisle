@@ -514,6 +514,8 @@ pub async fn run() {
     for name in [
         "front",
         "world-setup",
+        "world-setup-en",
+        "saves-en",
         "game-menu",
         "open-lan",
         "profiles",
@@ -531,6 +533,21 @@ pub async fn run() {
                 title.paint(&u, 1., true, name != "front");
             }
             match name {
+                "world-setup-en" => {
+                    let en = Ui { en: true, ..u };
+                    let mut hub = crate::pause::Pause::default();
+                    hub.setup(true);
+                    g.data.en = true;
+                    hub.draw(&g.data, &en, false);
+                    g.data.en = false;
+                }
+                "saves-en" => {
+                    let en = Ui { en: true, ..u };
+                    let mut list = entries.clone();
+                    list[0].name = "New World".into();
+                    panels.draw(Page::Saves, &g.data, &list, &en);
+                    f.strip(&en, &art.people);
+                }
                 "world-setup" => {
                     let mut hub = crate::pause::Pause::default();
                     hub.setup(false);

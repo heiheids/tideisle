@@ -10,7 +10,7 @@ pub(super) const MAX_PNG: usize = 16 * 1024 * 1024;
 pub(super) const MAX_TOTAL: usize = 128 * 1024 * 1024;
 
 pub(super) fn folder(dir: &Path, id: u64) -> PathBuf {
-    dir.join(format!("{id}.album"))
+    super::slot(dir,id).join("album")
 }
 
 pub(super) fn filename(key: u64) -> String {

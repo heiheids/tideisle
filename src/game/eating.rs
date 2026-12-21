@@ -1,4 +1,4 @@
-//! 右键长按进食。按下时先让场景交互命中；只有空白处的手势才会走到这里。
+//! 场景交互优先，指向角色才开始进食。点地和拖动交回行走系统。
 use super::{Controls, Cue, Game, food};
 use serde::{Deserialize, Serialize};
 
@@ -8,8 +8,6 @@ pub(crate) struct Bite {
     id: usize,
     elapsed: f32,
     duration: f32,
-    #[serde(skip)]
-    point: macroquad::prelude::Vec2,
 }
 impl Game {
     pub(crate) fn meal_progress(&self) -> Option<f32> {
@@ -29,32 +27,26 @@ impl Game {
     }
 
     pub(super) fn hold_to_eat(&mut self, c: &Controls, dt: f32) -> bool {
-        // 食物和水只能在鼠标指向角色时右键使用，避免误点地面后自动走过去。
-        let character_point = self.origin() + self.data.player;
-        let hand_food = self
-            .hand()
-            .is_some_and(|id| food::eat_seconds(id).is_some());
-        if c.right && !self.right_used && hand_food && c.pointer.distance(character_point) > 48. {
-            self.right_used = true;
-            if self.data.stats.hunger < 30. || self.data.stats.thirst < 30. {
-                self.warn(
-                    "请把鼠标放到角色身上，再右键使用食物或饮水",
-                    "Place the cursor on the character, then right-click to eat or drink",
-                );
+        // 提示不能占用右键，否则手持食物时连普通行走和拖动跟随都会失效。
+        let offset = c.pointer - (self.origin() + self.data.player);
+        let on_player = offset.x.abs() <= 24. && (-60.0..=6.0).contains(&offset.y);
+        if c.right && !self.right_used && !on_player {
+            if self.hand().and_then(food::eat_seconds).is_some()
+                && (self.data.stats.hunger < 30. || self.data.stats.thirst < 30.)
+            {
+                if self.meal_miss.is_some_and(|t| self.data.time - t <= 1.5) {
+                    self.warn(
+                        "请把鼠标放到角色身上，再右键使用食物或饮水",
+                        "Right-click your character to eat or drink",
+                    );
+                    self.meal_miss = None;
+                } else {
+                    self.meal_miss = Some(self.data.time);
+                }
+            } else {
+                self.meal_miss = None;
             }
-            return true;
-        }
-        // 短按表示走过去；跨过长按阈值后，提前松手只取消进食。
-        if !c.right_held
-            && let Some(bite) = self.eating.take()
-            && bite.elapsed <= 0.24
-            && c.axis == macroquad::prelude::Vec2::ZERO
-            && !c.back
-            && !c.pressed
-            && self.data.selected == bite.slot
-            && self.hand() == Some(bite.id)
-        {
-            self.walk_to(bite.point);
+            return false;
         }
         if !c.right_held
             || c.pressed
@@ -77,12 +69,21 @@ impl Game {
         if c.right
             && !self.right_used
             && let Some(id) = hand
+            && on_player
             && let Some(duration) = food::eat_seconds(id)
         {
             self.stop();
             self.right_used = true;
+            self.meal_miss = None;
+            if id == crate::items::CANTEEN && self.data.bag[56 + slot].drinks() == 0 {
+                self.warn(
+                    "水壶空了，请靠近淡水右键装满",
+                    "Empty canteen. Right-click nearby fresh water to refill.",
+                );
+                return true;
+            }
             if self.data.time < self.data.stats.meal_until {
-                self.walk_to(c.pointer - self.origin());
+                self.warn("进食冷却中", "Wait before eating again");
                 return true;
             }
             self.eating = Some(Bite {
@@ -90,7 +91,6 @@ impl Game {
                 id,
                 elapsed: 0.,
                 duration,
-                point: c.pointer - self.origin(),
             });
         }
         let Some(bite) = &mut self.eating else {
@@ -138,7 +138,10 @@ mod tests {
             0.05,
         );
         assert!(g.meal_progress().is_none());
-        assert_eq!(g.data.player, start);
+        for _ in 0..8 {
+            g.update(&Controls::default(), 0.05);
+        }
+        assert!(g.data.player.x > start.x + 10.);
         assert_eq!(g.data.bag[56].n, 2);
     }
 
@@ -212,6 +215,57 @@ mod tests {
             assert!(g.data.stats.hunger > 30.);
             assert_eq!(g.data.player, start);
             assert!(g.meal_progress().is_none());
+        }
+    }
+}
+
+#[test]
+fn hungry_click_and_drag_move_with_food_or_canteen_without_consuming() {
+    use macroquad::prelude::*;
+    for (id, uses) in [
+        (75, 0),
+        (crate::items::CANTEEN, 0),
+        (crate::items::CANTEEN, 5),
+    ] {
+        let mut g = Game::default();
+        g.data.world.nodes.clear();
+        g.data.world.orchard.clear();
+        g.data.wild = crate::wild::Wild::quiet();
+        g.data.stats.hunger = 20.;
+        g.data.stats.thirst = 20.;
+        g.data.bag[56] = crate::items::Stack {
+            id,
+            n: 1,
+            reforges: uses,
+            ..Default::default()
+        };
+        let item = g.data.bag[56];
+        let start = g.data.player;
+        let mut c = Controls {
+            right: true,
+            right_held: true,
+            pointer: vec2(795., 375.),
+            ..Default::default()
+        };
+        g.update(&c, 0.05);
+        g.update(&Controls::default(), 0.05);
+        let x = g.data.player.x;
+        assert!(x > start.x);
+        g.update(&c, 0.05);
+        assert!(g.data.player.x > x && g.message.contains("角色"));
+        c.right = false;
+        c.pointer = vec2(640., 502.);
+        for _ in 0..7 {
+            g.update(&c, 0.05);
+        }
+        assert!(g.data.player.y > start.y + 10.);
+        assert_eq!(g.data.bag[56], item);
+        assert!(g.meal_progress().is_none());
+        if uses == 5 {
+            c.right = true;
+            c.pointer = vec2(640., 350.);
+            g.update(&c, 0.05);
+            assert!(g.meal_progress().is_none() && g.message.contains("淡水"));
         }
     }
 }

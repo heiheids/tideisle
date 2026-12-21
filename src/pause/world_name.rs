@@ -1,4 +1,4 @@
-//! 世界名只用于显示。存档文件仍以唯一编号定位，两个同名世界不会互相覆盖。
+//! 新建世界时按界面语言给出默认名。自定义标题和已有存档不随语言切换改名。
 use super::*;
 const LIMIT: usize = 24;
 pub(super) const FIELD: Rect = Rect::new(444., 136., 563., 54.);
@@ -13,7 +13,7 @@ pub(super) struct WorldName {
 impl WorldName {
     pub fn new(en: bool) -> Self {
         Self {
-            value: if en { "New World" } else { "新的世界" }.into(),
+            value: crate::save::default_title(en).into(),
             ..Default::default()
         }
     }
@@ -112,6 +112,7 @@ impl WorldName {
 }
 #[test]
 fn default_replace_trim_and_limit() {
+    assert_eq!(WorldName::new(true).title(), "New World");
     let mut n = WorldName::new(false);
     assert_eq!(n.title(), "新的世界");
     n.selected = true;
