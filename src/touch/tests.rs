@@ -166,16 +166,95 @@ fn place_previews_before_commit_and_does_not_fire_on_cancel() {
         ],
     );
     assert!(c.alt && !c.right && !c.pressed);
+    assert!(pad.previewing());
+    let moved = p + Vec2::X * 54.;
+    let c = run(&mut pad, PLAY, 0.7, [t(3, Moved, moved)]);
+    assert!(pad.previewing() && c.pointer == moved && !c.right && !c.pressed);
     let c = run(&mut pad, PLAY, 1., [t(3, Cancelled, p)]);
-    assert!(!c.pressed && !c.right);
+    assert!(!c.pressed && !c.right && !pad.previewing());
     let c = run(
         &mut pad,
         PLAY,
         2.,
         [t(4, Started, p), t(4, Ended, p + Vec2::X * 54.)],
     );
-    assert!(c.alt && c.right && !c.pressed);
+    assert!(c.alt && c.right && !c.pressed && c.pointer == moved && !pad.previewing());
+    for end in [
+        crate::hud::cell(1).center(),
+        vec2(1171., 534.),
+        vec2(-1., 300.),
+        vec2(420., 25.),
+    ] {
+        run(&mut pad, PLAY, 3., [t(5, Started, p)]);
+        assert!(pad.previewing());
+        let c = run(&mut pad, PLAY, 4., [t(5, Moved, end), t(5, Ended, end)]);
+        assert!(!c.right && !c.pressed && !c.normal && !pad.previewing());
+    }
+    run(&mut pad, PLAY, 5., [t(6, Started, p)]);
+    run(&mut pad, PLAY, 5.5, [t(7, Started, place)]);
+    let c = run(&mut pad, PLAY, 6., [t(6, Ended, moved)]);
+    assert!(!c.alt && !c.right && !c.pressed && !pad.previewing());
 }
+#[test]
+fn switching_to_harvest_tools_exits_placement_without_disabling_recovery() {
+    let mut pad = Pad::default();
+    run(&mut pad, PLAY, 0., []);
+    for tool in [30, 31, 32, 34, 35, 36, 37, 38, 39] {
+        pad.prepare_hand(Some(52));
+        pad.place = true;
+        pad.boost = true;
+        pad.prepare_hand(Some(53));
+        assert!(pad.place);
+        pad.prepare_hand(Some(tool));
+        assert!(!pad.place && pad.boost);
+    }
+}
+
+#[test]
+fn manual_save_restores_harvest_taps_without_reloading() {
+    use crate::{game::Game, items::Stack, save, world::Node};
+    let root = std::env::temp_dir();
+    let id = save::new_id(&root);
+    let dir = root.join(format!("tide-touch-save-{id}"));
+    for (tool, kind) in [(30, 1), (31, 3)] {
+        let mut g = Game::default();
+        g.data.id = id;
+        g.data.name = "采集".into();
+        g.data.bag[56 + g.data.selected] = Stack {
+            id: tool,
+            n: 1,
+            ..Default::default()
+        };
+        let p = g.data.player + Vec2::X * 60.;
+        g.data.world.nodes.push(Node {
+            p,
+            kind,
+            cooldown: 0.,
+        });
+        let mut pad = Pad::default();
+        let more = vec2(1120., 336.);
+        let place = vec2(1034., 204.);
+        let save_btn = vec2(1034., 116.);
+        let tap = |p| [t(1, Started, p), t(1, Ended, p)];
+        run(&mut pad, PLAY, 0., tap(more));
+        pad.prepare_hand(g.hand());
+        assert!(run(&mut pad, PLAY, 0.1, tap(place)).alt);
+        assert!(crate::persist(&mut g, &dir, false));
+        assert!(pad.place, "自动保存不改变操作模式");
+        pad.prepare_hand(g.hand());
+        let c = run(&mut pad, PLAY, 0.2, tap(save_btn));
+        assert!(c.save && !c.alt && !c.pressed && !c.right);
+        g.update(&c, 0.05);
+        assert!(crate::persist(&mut g, &dir, true));
+        pad.prepare_hand(g.hand());
+        let c = run(&mut pad, PLAY, 0.3, tap(g.origin() + p));
+        assert!(c.pressed && !c.right && !c.middle_pressed);
+        g.update(&c, 0.05);
+        assert_eq!(g.work.as_ref().map(|w| w.tool), Some(tool));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn switching_screens_releases_keys_and_discards_pending_pointer_events() {
     let mut pad = Pad::default();

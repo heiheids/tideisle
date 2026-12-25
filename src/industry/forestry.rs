@@ -118,7 +118,7 @@ mod tests {
     fn full() -> Stack {
         Stack {
             id: 1,
-            n: 100,
+            n: crate::items::STACK_LIMIT,
             ..Default::default()
         }
     }

@@ -45,6 +45,35 @@ pub fn salvage(bag: &mut [Stack], slot: usize) -> Option<u32> {
 }
 fn salvage_at(bag: &mut [Stack], slot: usize, rate: u32) -> Option<u32> {
     let s = *bag.get(slot)?;
+    let mut next = bag.to_vec();
+    next[slot] = Stack::default();
+    let n = recover(&mut next, s, rate)?;
+    bag.copy_from_slice(&next);
+    Some(n)
+}
+
+/// 仅接受普通背包格，验证点选快照后一次腾出全部格子，再按原规则逐件回收。
+/// 原包在全部材料装入前不变，换装、重复槽位或容量不足都不会拆掉其中一部分。
+pub fn salvage_batch(bag: &mut [Stack], selection: &[(usize, Stack)]) -> Option<u32> {
+    if selection.is_empty() || selection.len() > 56 {
+        return None;
+    }
+    let mut next = bag.to_vec();
+    for &(slot, expected) in selection {
+        if slot >= 56 || expected.n != 1 || *next.get(slot)? != expected {
+            return None;
+        }
+        next[slot] = Stack::default();
+    }
+    let mut recovered = 0;
+    for &(_, s) in selection {
+        recovered += recover(&mut next, s, rand::gen_range(0, 31))?;
+    }
+    bag.copy_from_slice(&next);
+    Some(recovered)
+}
+
+fn recover(next: &mut [Stack], s: Stack, rate: u32) -> Option<u32> {
     if s.n != 1 || !equipment(s.id) || !valid(s) || rate > 30 {
         return None;
     }
@@ -55,19 +84,16 @@ fn salvage_at(bag: &mut [Stack], slot: usize, rate: u32) -> Option<u32> {
     if total < 4 && rand::gen_range(0, 100) < total * rate {
         n = 1;
     }
-    let mut next = bag.to_vec();
-    next[slot] = Stack::default();
     let mut pool: Vec<_> = costs
         .into_iter()
         .flat_map(|(id, count)| std::iter::repeat_n(id, count as usize))
         .collect();
     for _ in 0..n {
         let id = pool.swap_remove(rand::gen_range(0, pool.len()));
-        if !items::add(&mut next, id, 1) {
+        if !items::add(next, id, 1) {
             return None;
         }
     }
-    bag.copy_from_slice(&next);
     Some(n)
 }
 
@@ -171,6 +197,45 @@ mod tests {
             assert!(salvage(&mut bag, 0).is_none());
             assert_eq!(bag, before);
         }
+    }
+
+    #[test]
+    fn batch_is_atomic_and_rejects_stale_duplicate_or_hotbar_slots() {
+        let armor = Stack {
+            id: 40,
+            n: 1,
+            ..Default::default()
+        };
+        let weapon = Stack {
+            id: 360,
+            n: 1,
+            ..Default::default()
+        };
+        let mut bag = [Stack::default(); 64];
+        bag[0] = armor;
+        bag[1] = weapon;
+        bag[56] = weapon;
+        let before = bag;
+        for invalid in [
+            (0, armor),
+            (1, armor),
+            (56, weapon),
+            (99, weapon),
+            (
+                1,
+                Stack {
+                    reforges: 1,
+                    ..weapon
+                },
+            ),
+        ] {
+            assert_eq!(salvage_batch(&mut bag, &[(0, armor), invalid]), None);
+            assert_eq!(bag, before);
+        }
+        let n = salvage_batch(&mut bag, &[(0, armor), (1, weapon)]).unwrap();
+        assert_eq!(bag[56], weapon);
+        assert_eq!(bag[..56].iter().map(|s| s.n).sum::<u32>(), n);
+        assert!(!bag[..56].iter().any(|s| equipment(s.id)));
     }
 
     #[test]

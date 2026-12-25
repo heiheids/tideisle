@@ -88,8 +88,8 @@ pub(super) const PAGES: [[Tip; 4]; 3] = [
             FARM,
             "农田与伐木机",
             "Farms and logging",
-            "农田四格用 Alt＋右键分别种植。只需供电，自动留种，收成送至相邻传送带。伐木机旁接传送带或储存机，四大格内自动砍树补种。",
-            "Alt+RMB to sow 4 plots. Power to reseed and export to a belt. A logging arm beside a belt or storage cuts and replants within 4 tiles.",
+            "农田四格用左键分别种植。只需供电，自动留种，收成送至相邻传送带。伐木机旁接传送带或储存机，四大格内自动砍树补种。",
+            "LMB to sow 4 plots. Power to reseed and export to a belt. A logging arm beside a belt or storage cuts and replants within 4 tiles.",
         ),
     ],
 ];

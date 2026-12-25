@@ -563,10 +563,10 @@ fn settings(d: &Island, ui: &Ui<'_>) {
     }
     ui.text(
         ui.gesture(
-            "分辨率仅影响窗口模式。按 Esc 返回。",
-            "Resolution applies in windowed mode. Esc to return.",
-            "点按「操作帮助」查看触控手势。",
-            "Tap Controls to see touch gestures.",
+            "本机所有世界共享设置 · 分辨率仅影响窗口模式",
+            "Shared across worlds · Resolution is windowed only",
+            "本机所有世界共享设置 · 点「操作帮助」查看手势",
+            "Shared across worlds · Tap Controls for gestures",
         ),
         vec2(398., 624.),
         17,
@@ -597,8 +597,8 @@ fn help(d: &Island, ui: &Ui<'_>) {
         ),
         (
             ui.tr("左键", "Left click"),
-            "普攻、采集、铲地或放置",
-            "Attack, gather, dig or build",
+            "普攻、采集、挖坑 · Alt＋右键放置",
+            "Attack, gather, dig · Alt+RMB to build",
         ),
         (
             key(Journal),
@@ -623,9 +623,9 @@ fn help(d: &Island, ui: &Ui<'_>) {
         (key(Map), "展开海图", "World map"),
         (key(Save), "保存当前岛屿", "Save island"),
         (
-            ui.tr("滚轮", "Wheel"),
-            "切换快捷栏或配方页",
-            "Hotbar or recipe pages",
+            key(Chat),
+            "打开聊天 · 回车发送",
+            "Open chat · Enter to send",
         ),
         (
             "Esc",
@@ -668,8 +668,8 @@ fn help(d: &Island, ui: &Ui<'_>) {
             ),
             (
                 ui.tr("背包", "Bag"),
-                "点按移整组，长按放一件",
-                "Tap to move a stack; hold to place one",
+                "点按移整组，长按取半或放一件",
+                "Tap: stack · Hold: take half or place one",
             ),
             (
                 ui.tr("更多", "More"),
@@ -678,8 +678,8 @@ fn help(d: &Island, ui: &Ui<'_>) {
             ),
             (
                 ui.tr("放置", "Place"),
-                "在更多中开启，点地建造或种植",
-                "More → Place, then tap to build or sow",
+                "更多中开启，按住拖动预览，松开放置",
+                "More → Place, drag to preview, release to build",
             ),
             (
                 ui.tr("强化", "Boost"),

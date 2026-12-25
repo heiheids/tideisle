@@ -7,6 +7,7 @@ pub(super) const OPEN: Rect = Rect::new(672., 634., 210., 39.);
 const BACK: Rect = Rect::new(184., 589., 192., 53.);
 const PARTS: [(usize, u32); 2] = [(BEARING, 10), (SHAFT, 30)];
 const CHANCE: u32 = 30;
+const FAIL_LIMIT: u8 = 4;
 const MISSING: usize = 1;
 const FULL: usize = 2;
 const FAILED: usize = 3;
@@ -34,17 +35,22 @@ fn attempt(d: &mut Island, index: usize, roll: impl FnOnce() -> u32) -> usize {
         Ok(bag) => bag,
         Err(code) => return code,
     };
-    let success = d.rules.creative() || roll() < CHANCE;
+    let bearing = PARTS[index].0 == BEARING;
+    let success =
+        d.rules.creative() || (bearing && d.bearing_failures >= FAIL_LIMIT) || roll() < CHANCE;
     if success && !items::add(&mut bag, PARTS[index].0, 1) {
         return FULL;
     }
     d.bag = bag;
+    if bearing {
+        d.bearing_failures = if success { 0 } else { d.bearing_failures + 1 };
+    }
     if success { MADE + index } else { FAILED }
 }
 
 pub(super) fn update(d: &mut Island, c: &Controls, status: &mut usize) -> bool {
-    match *status >> 8 {
-        0 if c.pressed && OPEN.contains(c.pointer) => *status = PAGE << 8,
+    match *status >> PAGE_BITS {
+        0 if c.pressed && OPEN.contains(c.pointer) => *status = PAGE << PAGE_BITS,
         PAGE => {
             if c.pressed {
                 if BACK.contains(c.pointer) {
@@ -52,8 +58,8 @@ pub(super) fn update(d: &mut Island, c: &Controls, status: &mut usize) -> bool {
                 } else if let Some(index) = (0..PARTS.len()).find(|&i| apply(i).contains(c.pointer))
                 {
                     // 即使按住 Shift 也只试制一件，避免瞬间消耗整组合金。
-                    *status =
-                        (PAGE << 8) | attempt(d, index, || macroquad::rand::gen_range(0, 100));
+                    *status = (PAGE << PAGE_BITS)
+                        | attempt(d, index, || macroquad::rand::gen_range(0, 100));
                 }
             }
         }
@@ -100,22 +106,37 @@ pub(super) fn draw(d: &Island, u: &Ui, result: usize) {
             26,
             PAPER,
         );
+        let guaranteed = id == BEARING && d.bearing_failures >= FAIL_LIMIT;
         row(
             &format!(
                 "{} × {cost}  ·  {} {}%",
                 items::name(ALLOY, d.en),
                 u.tr("成功率", "Chance"),
-                if free { 100 } else { CHANCE }
+                if free || guaranteed { 100 } else { CHANCE }
             ),
-            391.,
+            374.,
             21,
             GOLD,
         );
+        if !free && id == BEARING {
+            row(
+                &format!(
+                    "{} {}/{FAIL_LIMIT} · {}",
+                    u.tr("连续失败", "Failures"),
+                    d.bearing_failures,
+                    u.tr("满 4 次后下次必成", "Guaranteed after 4 failures")
+                ),
+                407.,
+                17,
+                MINT,
+            );
+        }
         let ready = prepare(d, i);
         let label = match ready {
             Err(MISSING) => u.tr("合金不足", "Not enough alloy"),
             Err(_) => u.tr("背包已满", "Bag full"),
             Ok(_) if free => u.tr("免费加工 × 1", "Make one for free"),
+            Ok(_) if guaranteed => u.tr("保底加工 × 1", "Guaranteed × 1"),
             Ok(_) => u.tr("试制 × 1", "Try once"),
         };
         u.button(apply(i), label, ready.is_ok());
@@ -156,8 +177,8 @@ pub(super) fn draw(d: &Island, u: &Ui, result: usize) {
             )
         } else {
             u.tr(
-                "每次独立试制，失败也消耗全部本次用料。",
-                "Each try is independent. Failures still cost the full amount.",
+                "轴承成功后保底清零；主轴独立试制。失败仍消耗本次用料。",
+                "Bearing success resets the streak. Spindles roll separately. Failed trials cost alloy.",
             )
         },
         vec2(750., 615.),

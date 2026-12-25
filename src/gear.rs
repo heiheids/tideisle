@@ -12,7 +12,7 @@ pub struct Roll {
 }
 mod marks;
 mod reforge;
-pub use reforge::{REFORGE_LIMIT, price, reforge, salvage};
+pub use reforge::{REFORGE_LIMIT, price, reforge, salvage, salvage_batch};
 mod procs;
 #[cfg(test)]
 mod tests;

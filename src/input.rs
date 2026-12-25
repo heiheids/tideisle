@@ -37,7 +37,6 @@ macro_rules! keyboard {
         pub enum Key {$($name),+}
         impl Key {
             pub fn from_code(code: KeyCode) -> Option<Self> {
-                if code == KeyCode::Tab {return None;}
                 match code {$(KeyCode::$name => Some(Self::$name),)+ _ => None}
             }
             fn code(self) -> KeyCode {
@@ -85,41 +84,61 @@ pub enum Bind {
     Tide,
     Pulse,
     Heavy,
+    Chat,
 }
 use Bind::*;
-pub const ACTIONS: [Bind; 24] = [
+pub const ACTIONS: [Bind; 25] = [
     Up, Left, Down, Right, Bag, Pack, Action, Eat, Normal, Journal, Map, Help, Save, Slot1, Slot2,
-    Slot3, Slot4, Slot5, Slot6, Slot7, Slot8, Tide, Pulse, Heavy,
+    Slot3, Slot4, Slot5, Slot6, Slot7, Slot8, Tide, Pulse, Heavy, Chat,
 ];
-// 收线固定为左键，原收线槽沿用为普攻；旧档若已占 T，重击选未分配键。
-fn read_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Key; ACTIONS.len()], D::Error> {
-    let mut v = Vec::<Key>::deserialize(d)?;
-    while (21..ACTIONS.len()).contains(&v.len()) {
-        let preferred = Bindings::default().keys[v.len()];
-        let k = [preferred, Key::Q, Key::Space, Key::T, Key::V]
-            .into_iter()
-            .chain(Bindings::default().keys)
-            .find(|k| !v.contains(k))
-            .unwrap();
-        v.push(k);
+// 保存和联机快照保留原来的 24 项数组。聊天单独存储，旧客户端会忽略这一字段。
+#[derive(Serialize, Deserialize)]
+struct SavedBindings {
+    keys: Option<Vec<Key>>,
+    chat: Option<Key>,
+}
+impl From<Bindings> for SavedBindings {
+    fn from(value: Bindings) -> Self {
+        Self {
+            keys: Some(value.keys[..Chat as usize].to_vec()),
+            chat: Some(value.keys[Chat as usize]),
+        }
     }
-    // 旧版允许绑定 Tab；优先恢复该动作的默认键，不覆盖其他自定义键。
-    let defaults = Bindings::default().keys;
-    if v.len() == defaults.len()
-        && let Some(i) = v.iter().position(|k| *k == Key::Tab)
-    {
-        v[i] = std::iter::once(defaults[i])
-            .chain(defaults)
-            .find(|k| !v.contains(k))
-            .unwrap();
+}
+impl TryFrom<SavedBindings> for Bindings {
+    type Error = &'static str;
+    fn try_from(saved: SavedBindings) -> Result<Self, Self::Error> {
+        let defaults = Self::default().keys;
+        let mut keys = saved
+            .keys
+            .unwrap_or_else(|| defaults[..Chat as usize].to_vec());
+        if !(21..=Chat as usize).contains(&keys.len()) {
+            return Err("invalid bindings");
+        }
+        // 旧档若占用了新增动作的默认键，保留原操作，给新动作补一个空闲键。
+        while keys.len() < ACTIONS.len() {
+            if keys.len() == Chat as usize
+                && let Some(key) = saved.chat
+            {
+                keys.push(key);
+                break;
+            }
+            let preferred = defaults[keys.len()];
+            let k = [preferred, Key::Q, Key::Space, Key::T, Key::V]
+                .into_iter()
+                .chain(defaults)
+                .find(|k| !keys.contains(k))
+                .ok_or("no free key")?;
+            keys.push(k);
+        }
+        Ok(Self {
+            keys: keys.try_into().map_err(|_| "invalid bindings")?,
+        })
     }
-    v.try_into()
-        .map_err(|_| serde::de::Error::custom("invalid bindings"))
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(try_from = "SavedBindings", into = "SavedBindings")]
 pub struct Bindings {
-    #[serde(deserialize_with = "read_keys")]
     keys: [Key; ACTIONS.len()],
 }
 impl Default for Bindings {
@@ -128,7 +147,7 @@ impl Default for Bindings {
         Self {
             keys: [
                 W, A, S, D, E, I, F, G, R, J, M, H, F5, Key1, Key2, Key3, Key4, Key5, Key6, Key7,
-                Key8, Q, V, T,
+                Key8, Q, V, T, Tab,
             ],
         }
     }
@@ -157,7 +176,7 @@ impl Bindings {
             self.keys[action as usize] = key;
         }
     }
-    fn code(&self, action: Bind) -> KeyCode {
+    pub(crate) fn code(&self, action: Bind) -> KeyCode {
         self.keys[action as usize].code()
     }
 }
@@ -291,6 +310,27 @@ impl Controls {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn chat_swaps_with_bag_and_preserves_old_keyboard_layouts() {
+        let mut keys = Bindings::default();
+        assert_eq!(keys.code(Chat), KeyCode::Tab);
+        keys.assign(Bag, Key::from_code(KeyCode::Tab).unwrap());
+        assert_eq!(
+            (keys.code(Bag), keys.code(Chat)),
+            (KeyCode::Tab, KeyCode::E)
+        );
+        let mut json = serde_json::to_value(keys).unwrap();
+        assert_eq!(json["keys"].as_array().unwrap().len(), 24);
+        assert_eq!(
+            serde_json::from_value::<Bindings>(json.clone()).unwrap(),
+            keys
+        );
+        json.as_object_mut().unwrap().remove("chat");
+        let legacy = serde_json::from_value::<Bindings>(json).unwrap();
+        assert!(legacy.valid());
+        assert_eq!(legacy.code(Bag), KeyCode::Tab);
+        assert_ne!(legacy.code(Chat), KeyCode::Tab);
+    }
     #[test]
     fn default_keys_and_swap_roundtrip() {
         let mut k = Bindings::default();

@@ -68,7 +68,7 @@ fn shift_trade_changes_only_the_guest_once() {
     let guest = &mut g.data.others[0];
     guest.player = g.data.player;
     guest.coins = 0;
-    assert!(items::add(&mut guest.bag, id, 137));
+    assert!(items::add(&mut guest.bag, id, items::STACK_LIMIT + 37));
     room.peers[0].actor.mode = Some(mode);
     client
         .send(&Input {
@@ -89,7 +89,7 @@ fn shift_trade_changes_only_the_guest_once() {
         assert!(save::valid(&v.data));
     }
     let guest = &g.data.others[0];
-    assert_eq!(guest.coins, 100 * price);
+    assert_eq!(guest.coins, items::STACK_LIMIT * price);
     assert_eq!(items::count(&guest.bag, id), 37);
     assert_eq!(g.data.coins, 568);
 }

@@ -42,12 +42,53 @@ pub struct Pad {
     aim: Vec2,
     more: bool,
     place: bool,
+    last_hand: Option<usize>,
     boost: bool,
     sample: bool,
     now: f64,
 }
 
 impl Pad {
+    // 虚影和提交共享同一个 UI 命中检测，滑到控件上松手即取消。
+    fn placement_target(&self, p: Vec2) -> bool {
+        let Some(screen @ Screen::Play { fishing: false }) = self.screen else {
+            return false;
+        };
+        let b = crate::viewport::centered(self.size);
+        self.place
+            && b.contains(p)
+            && p.y > b.y + 64.
+            && !crate::maps::MINI.contains(p - crate::viewport::corner())
+            && !(0..8).any(|i| crate::hud::cell(i).contains(p))
+            && self.hit(screen, b, p).is_none()
+    }
+
+    pub fn previewing(&self) -> bool {
+        self.gesture
+            .as_ref()
+            .and_then(Gesture::placement)
+            .is_some_and(|p| self.placement_target(p))
+    }
+
+    fn cancel_placement(&mut self) {
+        if self.gesture.as_ref().and_then(Gesture::placement).is_some() {
+            self.gesture = None;
+        }
+        self.pending.retain(|out| !out.placement());
+    }
+
+    // 放置会把轻点转成右键。切回采集工具时，在新手势开始前解除它；
+    // 不影响拿着工具先点「放置」再选材料，也不关闭用于回收建筑的「强化」。
+    pub fn prepare_hand(&mut self, hand: Option<usize>) {
+        if self.last_hand != hand {
+            self.cancel_placement();
+            if matches!(hand, Some(30..=32 | 34..=39)) {
+                self.place = false;
+            }
+        }
+        self.last_hand = hand;
+    }
+
     pub fn update(
         &mut self,
         c: &mut Controls,
@@ -154,8 +195,10 @@ impl Pad {
             }
         }
         if let Some(out) = self.pending.pop_front() {
-            out.apply(c);
-            self.cursor = Some(c.pointer);
+            if !out.placement() || self.placement_target(out.p) {
+                out.apply(c);
+                self.cursor = Some(c.pointer);
+            }
             if c.middle_pressed && screen != Screen::Map {
                 self.sample = false;
             }
@@ -166,6 +209,7 @@ impl Pad {
             c.pointer = p;
         }
         if let Some(f) = attack
+            && !self.previewing()
             && !c.pressed
             && !c.right
             && !c.middle_pressed
@@ -190,6 +234,12 @@ impl Pad {
     }
 
     fn press(&mut self, key: Key, c: &mut Controls) {
+        if matches!(
+            key,
+            Key::Save | Key::Sample | Key::Place | Key::Map | Key::Help | Key::Guide
+        ) {
+            self.cancel_placement();
+        }
         match key {
             Key::Stick => (),
             Key::Gather => c.action = true,
@@ -201,7 +251,12 @@ impl Pad {
             Key::Guide => c.journal = true,
             Key::Map => c.map = true,
             Key::Help => c.help = true,
-            Key::Save => c.save = true,
+            Key::Save => {
+                // 手动保存后恢复轻点操作。自动保存不经过此处，不打断连续建造。
+                self.place = false;
+                self.sample = false;
+                c.save = true;
+            }
             Key::More => self.more = !self.more,
             Key::Place => {
                 self.place = !self.place;

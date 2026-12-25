@@ -18,12 +18,14 @@ final class GameSurface extends SurfaceView implements SurfaceHolder.Callback {
     private static final int MOVE = 0, UP = 1, DOWN = 2, CANCEL = 3;
     private final SparseArray<PointF> fingers = new SparseArray<>();
     private final SparseBooleanArray keys = new SparseBooleanArray();
+    private final GameController controller;
     private boolean linked = true;
     private boolean surfaceReady;
     private GameInput input;
 
     GameSurface(Context context) {
         super(context);
+        controller = new GameController(context);
         setFocusable(true);
         setFocusableInTouchMode(true);
         getHolder().addCallback(this);
@@ -41,6 +43,7 @@ final class GameSurface extends SurfaceView implements SurfaceHolder.Callback {
         surfaceReady = false;
     }
     void detachNative() {
+        controller.detach();
         getHolder().removeCallback(this);
         surfaceDestroyed(getHolder());
         linked = false;
@@ -54,6 +57,7 @@ final class GameSurface extends SurfaceView implements SurfaceHolder.Callback {
         fingers.clear();
     }
     void cancelInput() {
+        controller.clear();
         cancelFingers();
         for (int i = 0; i < keys.size(); ++i) QuadNative.surfaceOnKeyUp(keys.keyAt(i));
         keys.clear();
@@ -98,7 +102,11 @@ final class GameSurface extends SurfaceView implements SurfaceHolder.Callback {
         QuadNative.surfaceOnKeyDown(key);
         QuadNative.surfaceOnKeyUp(key);
     }
+    @Override public boolean onGenericMotionEvent(MotionEvent event) {
+        return (linked && controller.motion(event)) || super.onGenericMotionEvent(event);
+    }
     @Override public boolean onKeyDown(int code, KeyEvent event) {
+        if (linked && controller.key(code, event, true)) return true;
         if (!linked || event.isSystem() || code == KeyEvent.KEYCODE_BACK) return super.onKeyDown(code, event);
         keys.put(code, true);
         QuadNative.surfaceOnKeyDown(code);
@@ -107,6 +115,7 @@ final class GameSurface extends SurfaceView implements SurfaceHolder.Callback {
         return true;
     }
     @Override public boolean onKeyUp(int code, KeyEvent event) {
+        if (linked && controller.key(code, event, false)) return true;
         if (!keys.get(code)) return super.onKeyUp(code, event);
         keys.delete(code);
         QuadNative.surfaceOnKeyUp(code);

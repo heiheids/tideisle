@@ -16,6 +16,8 @@ pub struct Stats {
     pub thirst: f32,
     /// 由野兽模块负责计时和扣血，随角色切换。
     pub venom: f32,
+    /// 当前最长的中毒效果是否来自首领；旧存档默认普通毒伤。
+    pub venom_boss: bool,
     pub cold: f32,
     /// 清凉剩余秒数。独立于战斗寒冷，不挤占旧档的五种增益。
     pub refresh: f32,
@@ -33,6 +35,7 @@ impl Default for Stats {
             hunger: 100.,
             thirst: 100.,
             venom: 0.,
+            venom_boss: false,
             cold: 0.,
             refresh: 0.,
             meal_until: 0.,
@@ -125,7 +128,7 @@ pub fn tick(d: &mut Island, dt: f32, moving: bool) {
             && d.world
                 .built
                 .iter()
-                .any(|s| s.id == id && s.p.distance(d.player) < crate::settlement::radius(id))
+                .any(|s| s.id == id && s.p.distance(d.player) < crate::settlement::base_radius(id))
     };
     let healing = near(273);
     let thirst = outfit.bonus(4) + if near(272) { 0.25 } else { 0. };
@@ -292,7 +295,12 @@ pub fn hint(id: usize, seed: u64, en: bool) -> String {
         return String::new();
     };
     if id == items::CANTEEN {
-        return if en { "5 drinks · Hold and right-click fresh water to refill" } else { "工作台 · 铜锭×1 · 可喝5次，手持右键点淡水装满" }.into();
+        return match (en, crate::ui::touch_hints()) {
+            (false, false) => "工作台 · 铜锭×1 · 可喝5次，持壶右键淡水装水，对准角色按住右键饮水",
+            (false, true) => "工作台 · 铜锭×1 · 可喝5次，持壶长按淡水水面装水，点「进食」饮水",
+            (true, false) => "5 drinks · Right-click fresh water to fill · Hold RMB on yourself to drink",
+            (true, true) => "5 drinks · Long-press fresh water to fill · Tap Eat to drink",
+        }.into();
     }
     let mut text = describe(s.restore, s.bonus, s.special, en);
     // 原料提示从实际配方取菜名，不另维护中英文配料表。
@@ -342,7 +350,9 @@ fn eat_with(d: &mut Island, slot: usize, roll: impl FnOnce() -> u32) -> Option<S
         return Some(if d.en { "Wait before eating again" } else { "进食冷却中" }.into());
     }
     if id == items::CANTEEN {
-        if stack.drinks()==0 {return Some(if d.en{"Empty · RMB on fresh water to refill"}else{"空水壶 · 靠近淡水右键装满"}.into())}
+        if stack.drinks() == 0 {
+            return Some(crate::water::refill_hint(d.en, crate::ui::touch_hints()).into());
+        }
         if s.thirst >= 100. {
             return Some(if d.en { "Water already full" } else { "水分已满，未消耗水壶" }.into());
         }
@@ -429,18 +439,20 @@ fn eat_with(d: &mut Island, slot: usize, roll: impl FnOnce() -> u32) -> Option<S
     Some(message)
 }
 
+fn survival_warning(thirst: f32, hunger: f32, en: bool) -> &'static str {
+    let text = match (thirst <= 20., hunger <= 20.) {
+        (true, true) => ["红边：又饿又渴 · 吃喝", "Red edge: eat & drink"],
+        (true, false) => ["红边：缺水 · 用水壶", "Red edge: use canteen"],
+        (false, true) => ["红边：饥饿 · 吃食物", "Red edge: eat food"],
+        (false, false) => ["", ""],
+    };
+    text[en as usize]
+}
+
 /// 左上角小地图下方，后续钓鱼状态从 y=340 开始。低水分/饱食有独立提醒栏。
 pub fn draw(d: &Island, u: &Ui) {
     let s = &d.stats;
-    let warning = if s.thirst.min(s.hunger) <= 20. {
-        if s.thirst <= s.hunger {
-            u.tr("缺水 · 寻找淡水", "Thirsty · Find water")
-        } else {
-            u.tr("饥饿 · 补充食物", "Hungry · Eat food")
-        }
-    } else {
-        ""
-    };
+    let warning = survival_warning(s.thirst, s.hunger, u.en);
     let active = s.buffs.iter().filter(|&&x| x > 0.).count() + usize::from(s.refresh > 0.);
     let rows = active.div_ceil(2) + 1;
     let key = d.settings.keys.label(crate::input::Bind::Tide);
@@ -531,6 +543,15 @@ pub fn draw(d: &Island, u: &Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn red_border_warning_names_each_need_at_threshold() {
+        for en in [false, true] {
+            assert_eq!(survival_warning(20.1, 20.1, en), "");
+            assert!(survival_warning(20., 21., en).contains(if en { "canteen" } else { "水壶" }));
+            assert!(survival_warning(21., 20., en).contains(if en { "food" } else { "饥饿" }));
+            assert!(survival_warning(20., 20., en).contains(if en { "eat & drink" } else { "又饿又渴" }));
+        }
+    }
     #[test]
     fn menu_is_seeded_unique_and_always_has_starter_buffs() {
         let menu = |seed| std::array::from_fn::<_, 24, _>(|i| flavor(i, seed));

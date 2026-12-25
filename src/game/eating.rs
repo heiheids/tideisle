@@ -22,7 +22,7 @@ impl Game {
             let consumed = self.data.bag[slot] != before;
             self.say(msg, if consumed { Cue::Eat } else { Cue::Fail });
         } else {
-            self.warn("请选中可以食用的食物", "Select edible food");
+            self.warn("请选中食物或装有水的水壶", "Select food or a filled canteen");
         }
     }
 
@@ -35,10 +35,19 @@ impl Game {
                 && (self.data.stats.hunger < 30. || self.data.stats.thirst < 30.)
             {
                 if self.meal_miss.is_some_and(|t| self.data.time - t <= 1.5) {
-                    self.warn(
-                        "请把鼠标放到角色身上，再右键使用食物或饮水",
-                        "Right-click your character to eat or drink",
-                    );
+                    let touch = crate::ui::touch_hints();
+                    if self.hand() == Some(crate::items::CANTEEN) {
+                        let hint = if self.data.bag[56 + self.data.selected].drinks() == 0 {
+                            crate::water::refill_hint(self.data.en, touch)
+                        } else {
+                            crate::water::drink_hint(self.data.en, touch)
+                        };
+                        self.say(hint, Cue::Fail);
+                    } else if touch {
+                        self.warn("选中食物，点「进食」食用", "Select food and tap Eat");
+                    } else {
+                        self.warn("对准角色按住右键进食", "Hold RMB on your character to eat");
+                    }
                     self.meal_miss = None;
                 } else {
                     self.meal_miss = Some(self.data.time);
@@ -76,10 +85,7 @@ impl Game {
             self.right_used = true;
             self.meal_miss = None;
             if id == crate::items::CANTEEN && self.data.bag[56 + slot].drinks() == 0 {
-                self.warn(
-                    "水壶空了，请靠近淡水右键装满",
-                    "Empty canteen. Right-click nearby fresh water to refill.",
-                );
+                self.say(crate::water::refill_hint(self.data.en, crate::ui::touch_hints()), Cue::Fail);
                 return true;
             }
             if self.data.time < self.data.stats.meal_until {
@@ -252,7 +258,15 @@ fn hungry_click_and_drag_move_with_food_or_canteen_without_consuming() {
         let x = g.data.player.x;
         assert!(x > start.x);
         g.update(&c, 0.05);
-        assert!(g.data.player.x > x && g.message.contains("角色"));
+        assert!(g.data.player.x > x);
+        let touch = crate::ui::touch_hints();
+        let expected = match (id, uses) {
+            (crate::items::CANTEEN, 5) => crate::water::refill_hint(false, touch),
+            (crate::items::CANTEEN, _) => crate::water::drink_hint(false, touch),
+            _ if touch => "「进食」",
+            _ => "对准角色按住右键",
+        };
+        assert!(g.message.contains(expected));
         c.right = false;
         c.pointer = vec2(640., 502.);
         for _ in 0..7 {

@@ -30,7 +30,7 @@ fn ime_confirmation_is_not_a_send_and_backspace_erases_one_character() {
     c.preview("   ");
     assert_eq!(c.edit("", false, true), None);
     c.preview("取消");
-    c.input(false);
+    c.input(false, &Bindings::default());
     assert!(!c.open());
 }
 

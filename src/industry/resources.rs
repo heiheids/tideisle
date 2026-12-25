@@ -215,6 +215,13 @@ fn tree_at(r: &Resources, p: Vec2, time: f32) -> Option<usize> {
     })
 }
 
+impl Resources {
+    /// 砍除与割胶共享根格优先的命中判定，避免邻株树冠抢走点击。
+    pub(crate) fn rubber_root(&self, p: Vec2, time: f32) -> Option<Vec2> {
+        tree_at(self, p, time).map(|i| self.trees[i].p)
+    }
+}
+
 pub fn interact(d: &mut Island, p: Vec2, hand: Option<usize>) -> Option<&'static str> {
     let tr = |zh: &'static str, en: &'static str| if d.en { en } else { zh };
     let full = tr("背包空间不足", "Not enough bag space");
@@ -276,6 +283,36 @@ pub fn has_tree(w: &World, p: Vec2) -> bool {
 
 pub fn cut_tree(w: &mut World, p: Vec2) {
     w.factory.resources.trees.retain(|t| t.p != p);
+}
+
+#[test]
+fn axe_reclaims_a_single_rubber_sapling_and_never_free_latex() {
+    use crate::{game::Game, input::Controls, items::Stack};
+    let mut g = Game::default();
+    g.data.world.nodes.clear();
+    g.data.bag.fill(Stack::default());
+    g.data.player = Vec2::ZERO;
+    let p = vec2(80., 0.);
+    g.data.world.factory.resources.trees.push(Tree {
+        p,
+        mature: 50.,
+        ready: 50.,
+    });
+    g.data.bag[56] = Stack {
+        id: 30,
+        n: 1,
+        ..Default::default()
+    };
+    let click = Controls {
+        pressed: true,
+        pointer: g.origin() + p,
+        ..Default::default()
+    };
+    g.update(&click, 0.01);
+    g.update(&click, 0.01);
+    assert!(!has_tree(&g.data.world, p));
+    assert_eq!(items::count(&g.data.bag, RUBBER_TREE), 1);
+    assert_eq!(items::count(&g.data.bag, LATEX), 0);
 }
 
 pub fn sample(w: &World, p: Vec2, time: f32) -> Option<usize> {

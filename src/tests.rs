@@ -851,8 +851,8 @@ fn floor_cover_gate_and_light() {
     let w = &mut g.data.world;
     assert!(!clear_path(w, p - Vec2::X * 50., p + Vec2::X * 50.));
     assert!(w.place(273, Vec2::ZERO, 0.));
-    assert!(lit(w, Vec2::X * 350.));
-    assert!(!lit(w, Vec2::X * 370.));
+    assert!(lit(w, Vec2::X * 1079.));
+    assert!(!lit(w, Vec2::X * 1081.));
 }
 #[test]
 fn rune_extraction_keeps_level_and_rejects_duplicates() {

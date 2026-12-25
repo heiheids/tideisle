@@ -44,6 +44,7 @@ pub(super) fn create(d: &Island, kind: usize, p: Vec2) -> Beast {
         (0, 0)
     };
     let mut a = Beast {
+        challenge: d.challenge && hostile(kind),
         chief: chief::Chief::spawn(rank, d.time),
         strain: None,
         venom: None,

@@ -202,7 +202,7 @@ mod tests {
         d.coins = 800;
         d.bag.fill(items::Stack {
             id: 0,
-            n: 100,
+            n: items::STACK_LIMIT,
             ..Default::default()
         });
         assert_eq!(trade(&mut d, i, 3, 3, false), 3);
@@ -248,26 +248,28 @@ mod tests {
                 },
                 i,
                 n,
-                &mut status
+                &mut status,
+                &mut None
             ));
             status
         };
-        let cost = offer(&d, i, n, 3).unwrap().1 * 100;
+        let size = items::stack_limit(288);
+        let cost = offer(&d, i, n, 3).unwrap().1 * size;
         d.coins = cost - 1;
         assert_eq!(click(&mut d, 3, true), 2);
         assert_eq!(items::count(&d.bag, 288), 0);
         d.coins += 1;
-        assert_eq!(click(&mut d, 3, true), 200);
+        assert_eq!(click(&mut d, 3, true), 100 + size as usize);
         assert_eq!(d.coins, 0);
-        assert_eq!(items::count(&d.bag, 288), 100);
+        assert_eq!(items::count(&d.bag, 288), size);
         let sale = offer(&d, i, n, 6).unwrap().1;
         assert_eq!(click(&mut d, 6, false), 1);
-        assert_eq!(items::count(&d.bag, 288), 99);
+        assert_eq!(items::count(&d.bag, 288), size - 1);
         assert_eq!(d.coins, sale);
         let sale2 = offer(&d, i, n, 6).unwrap().1;
-        assert_eq!(click(&mut d, 6, true), 199);
+        assert_eq!(click(&mut d, 6, true), 100 + (size - 1) as usize);
         assert_eq!(items::count(&d.bag, 288), 0);
-        assert_eq!(d.coins, sale + sale2 * 99);
+        assert_eq!(d.coins, sale + sale2 * (size - 1));
         assert_eq!(click(&mut d, 6, true), 5);
         assert!(d.world.market.sold.is_empty());
     }

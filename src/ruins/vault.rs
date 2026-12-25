@@ -41,7 +41,7 @@ fn vault_is_private_guarded_and_persistent() {
     assert_eq!(d.loot.len(), 2);
     assert_eq!(
         Some(d.loot[1].item),
-        loot::vault_rune(r.isle.biome, r.tier() >= 2)
+        loot::vault_rune(r.isle.biome, r.tier())
     );
     assert!(crate::gear::valid(d.loot[0].item));
     d.swap_hero(1);
@@ -50,7 +50,7 @@ fn vault_is_private_guarded_and_persistent() {
     assert_eq!(d.loot.len(), 2);
     assert_eq!(
         Some(d.loot[1].item),
-        loot::vault_rune(r.isle.biome, r.tier() >= 2)
+        loot::vault_rune(r.isle.biome, r.tier())
     );
     d.swap_hero(1);
     let mut copy: Island = serde_json::from_slice(&serde_json::to_vec(&d).unwrap()).unwrap();
@@ -108,7 +108,7 @@ impl Interior {
         } else {
             let reward = loot::vault(self.isle.biome, self.tier());
             d.loot.push(loot::Drop::new(d.player, reward, d.time));
-            if let Some(rune) = loot::vault_rune(self.isle.biome, self.tier() >= 2) {
+            if let Some(rune) = loot::vault_rune(self.isle.biome, self.tier()) {
                 d.loot.push(loot::Drop::new(d.player, rune, d.time));
             }
             d.vaults |= 1 << slot(&self.isle);

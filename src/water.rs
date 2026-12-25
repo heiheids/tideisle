@@ -154,25 +154,50 @@ pub fn dig(d: &mut Island, p: Vec2) -> String {
     )
 }
 
+pub(crate) fn refill_hint(en: bool, touch: bool) -> &'static str {
+    match (en, touch) {
+        (false, false) => "水壶已空 · 持壶靠近淡水，右键水面装水",
+        (false, true) => "水壶已空 · 持壶靠近淡水，长按水面装水",
+        (true, false) => "Empty canteen · Right-click nearby fresh water to refill",
+        (true, true) => "Empty canteen · Long-press nearby fresh water to refill",
+    }
+}
+
+pub(crate) fn drink_hint(en: bool, touch: bool) -> &'static str {
+    match (en, touch) {
+        (false, false) => "手持水壶，对准角色按住右键饮水",
+        (false, true) => "手持水壶，点「进食」饮水",
+        (true, false) => "Select canteen · Hold RMB on your character to drink",
+        (true, true) => "Select canteen · Tap Eat to drink",
+    }
+}
+
 pub fn drink(d: &mut Island, p: Vec2) -> Option<String> {
     if !d.water.fresh(p, d.time) {
         return None;
     }
-    let msg = if p.distance(d.player) > REACH {
-        ["靠近水边再喝水", "Move closer to drink"]
-    } else if let Some(s) = d
+    let far = p.distance(d.player) > REACH;
+    let touch = crate::ui::touch_hints();
+    let msg = if let Some(s) = d
         .bag
         .get_mut(56 + d.selected)
         .filter(|s| s.id == crate::items::CANTEEN && s.n > 0)
     {
-        s.reforges = 0;
-        ["水壶已装满 · 5/5", "Canteen filled · 5/5"]
-    } else if d.stats.thirst < 30. {
-        return Some(if d.en {
-            "Place the cursor on the character, then right-click to drink".into()
+        if far {
+            ["请靠近淡水再装水", "Move closer to refill your canteen"]
         } else {
-            "请把鼠标放到角色身上，再右键饮水".into()
-        });
+            s.reforges = 0;
+            let filled = if d.en { "Filled 5/5" } else { "水壶已装满 5/5" };
+            return Some(format!("{filled} · {}", drink_hint(d.en, touch)));
+        }
+    } else if far || d.stats.thirst < 30. {
+        if crate::items::count(&d.bag, crate::items::CANTEEN) == 0 {
+            ["不能直接喝湖水 · 先在工作台用 1 个铜锭制作水壶", "Craft a canteen at the workbench with 1 copper ingot first"]
+        } else if touch {
+            ["先在快捷栏选中水壶，靠近淡水长按水面装水", "Select a canteen, then long-press nearby fresh water"]
+        } else {
+            ["先在快捷栏选中水壶，靠近淡水右键水面装水", "Select a canteen, then right-click nearby fresh water"]
+        }
     } else {
         return None;
     };
@@ -372,6 +397,41 @@ pub fn draw(d: &Island, origin: Vec2, _u: &Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn canteen_prompts_follow_inventory_and_do_not_drink_from_the_lake() {
+        let mut d = Island::default();
+        d.player = SPRING + vec2(90., 0.);
+        d.stats.thirst = 30.;
+        assert!(drink(&mut d, SPRING).is_none());
+        d.stats.thirst = 12.;
+        assert!(drink(&mut d, SPRING).unwrap().contains("制作水壶"));
+        d.bag[0] = crate::items::Stack {
+            id: crate::items::CANTEEN,
+            n: 1,
+            reforges: 5,
+            ..Default::default()
+        };
+        assert!(drink(&mut d, SPRING).unwrap().contains("快捷栏选中水壶"));
+        assert_eq!(d.bag[0].drinks(), 0);
+        d.bag.swap(0, 56);
+        d.player = SPRING + vec2(REACH + 1., 0.);
+        assert!(drink(&mut d, SPRING).unwrap().contains("靠近淡水"));
+        assert_eq!(d.bag[56].drinks(), 0);
+        d.player = SPRING + vec2(90., 0.);
+        assert!(drink(&mut d, SPRING).unwrap().contains(drink_hint(false, crate::ui::touch_hints())));
+        assert_eq!((d.bag[56].drinks(), d.stats.thirst), (5, 12.));
+    }
+    #[test]
+    fn water_prompts_match_input_method() {
+        assert!(refill_hint(false, true).contains("长按水面"));
+        assert!(drink_hint(false, true).contains("「进食」"));
+        assert!(refill_hint(false, false).contains("右键水面"));
+        assert!(drink_hint(false, false).contains("对准角色按住右键"));
+        assert!(refill_hint(true, true).contains("Long-press"));
+        assert!(drink_hint(true, true).contains("Tap Eat"));
+        assert!(refill_hint(true, false).contains("Right-click"));
+        assert!(drink_hint(true, false).contains("Hold RMB"));
+    }
     #[test]
     fn freshwater_only_and_within_reach() {
         let mut d = Island::default();

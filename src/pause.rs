@@ -13,12 +13,14 @@ pub enum Screen {
     Closed,
     Menu,
     Leave,
+    Milestones,
     Setup,
 }
 #[derive(Default)]
 pub struct Pause {
     pub screen: Screen,
     pub mode: Mode,
+    pub challenge: bool,
     pub seed: String,
     pub error: bool,
     pub copied: bool,
@@ -32,6 +34,7 @@ pub enum Action {
     CopySeed,
     Help,
     Network,
+    Challenge,
     Return(bool),
     Quit,
     Start(u64),
@@ -47,6 +50,8 @@ const COPY: Rect = Rect::new(792., 151., 109., 33.);
 const FIELD: Rect = Rect::new(273., 406., 560., 55.);
 const BACK: Rect = Rect::new(273., 511., 183., 54.);
 const START: Rect = Rect::new(670., 511., 337., 54.);
+const CHALLENGE: Rect = Rect::new(469., 511., 190., 54.);
+const MILESTONES: Rect = Rect::new(435., 588., 410., 44.);
 pub fn random() -> String {
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes)
@@ -63,6 +68,7 @@ impl Pause {
         self.seed_focused = false;
         self.seed = random();
         self.mode = Mode::Survival;
+        self.challenge = false;
         self.error = false;
     }
     pub fn update(&mut self, c: &Controls, dormant: bool) -> Action {
@@ -70,6 +76,10 @@ impl Pause {
         let hit = |r: Rect| c.pressed && r.contains(c.pointer);
         match self.screen {
             Screen::Menu => {
+                if !dormant && !self.error && hit(MILESTONES) {
+                    self.screen = Screen::Milestones;
+                    return Stay;
+                }
                 if hit(row(0)) || c.back || c.right {
                     self.screen = Screen::Closed;
                 }
@@ -95,6 +105,13 @@ impl Pause {
                     return Quit;
                 }
             }
+            Screen::Milestones => {
+                if c.back || c.right || hit(crate::achievements::BACK) {
+                    self.screen = Screen::Menu;
+                } else if hit(crate::achievements::TOGGLE) {
+                    return Challenge;
+                }
+            }
             Screen::Leave => {
                 if c.back || c.right || hit(row(4)) {
                     self.screen = Screen::Menu;
@@ -114,7 +131,11 @@ impl Pause {
                 for (i, m) in ALL.iter().enumerate() {
                     if hit(card(i)) {
                         self.mode = *m;
+                        self.challenge &= !m.peaceful();
                     }
+                }
+                if !self.mode.peaceful() && hit(CHALLENGE) {
+                    self.challenge = !self.challenge;
                 }
                 if hit(ROLL) {
                     self.seed = random();
@@ -183,6 +204,10 @@ impl Pause {
     pub fn draw(&self, d: &Island, u: &Ui, online: bool) {
         crate::viewport::veil(Color::new(0.01, 0.07, 0.12, 0.67));
         let title = |s: &str| u.text(s, vec2(640., 126.), 32, GOLD, 675.);
+        if self.screen == Screen::Milestones {
+            crate::achievements::draw(d, u, self.error);
+            return;
+        }
         if self.screen == Screen::Setup {
             u.boxy(Rect::new(215., 52., 850., 572.), INK);
             u.text(
@@ -256,6 +281,21 @@ impl Pause {
             );
             u.text(&self.seed, FIELD.center(), 23, PAPER, 530.);
             u.button(ROLL, u.tr("随机", "Random"), false);
+            if !self.mode.peaceful() {
+                let toggle = if self.challenge {
+                    u.tr("挑战：开", "Challenge: ON")
+                } else {
+                    u.tr("挑战：关", "Challenge: OFF")
+                };
+                u.button(CHALLENGE, toggle, self.challenge);
+                u.text(
+                    crate::achievements::rules(u),
+                    vec2(640., 592.),
+                    17,
+                    GOLD,
+                    756.,
+                );
+            }
             u.button(BACK, u.tr("返回", "Back"), false);
             u.button(START, u.tr("创建并进入", "Create and play"), true);
             if self.name.missing {
@@ -278,6 +318,14 @@ impl Pause {
         } else {
             u.boxy(Rect::new(342., 78., 596., 568.), INK);
             if self.screen == Screen::Menu {
+                if !d.spirit && !self.error {
+                    let label = if d.challenge {
+                        u.tr("成就 · 挑战已开启", "Achievements · Challenge ON")
+                    } else {
+                        u.tr("成就与挑战", "Achievements & Challenge")
+                    };
+                    u.button(MILESTONES, label, d.challenge);
+                }
                 title(if d.slot_title().is_empty() {
                     u.tr("游戏菜单", "Game menu")
                 } else {
@@ -381,6 +429,34 @@ impl Pause {
             );
         }
     }
+}
+
+#[test]
+fn milestones_open_and_return_without_changing_world_settings() {
+    let mut p = Pause {
+        screen: Screen::Menu,
+        ..Default::default()
+    };
+    let press = |r: Rect| Controls {
+        pressed: true,
+        pointer: r.center(),
+        ..Default::default()
+    };
+    assert!(!CHALLENGE.overlaps(&BACK) && !CHALLENGE.overlaps(&START));
+    assert!(!MILESTONES.overlaps(&row(5)));
+    assert_eq!(p.update(&press(MILESTONES), false), Action::Stay);
+    assert_eq!(p.screen, Screen::Milestones);
+    assert_eq!(
+        p.update(&press(crate::achievements::TOGGLE), false),
+        Action::Challenge
+    );
+    assert_eq!(
+        p.update(&press(crate::achievements::BACK), false),
+        Action::Stay
+    );
+    assert_eq!(p.screen, Screen::Menu);
+    p.update(&press(MILESTONES), true);
+    assert_eq!(p.screen, Screen::Menu);
 }
 
 #[test]

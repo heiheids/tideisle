@@ -343,7 +343,7 @@ fn harvest_and_replant_the_same_berry_item() {
     // 满包采摘不应消耗本茬果实。
     g.data.bag.fill(Stack {
         id: 0,
-        n: 100,
+        n: items::STACK_LIMIT,
         ..Default::default()
     });
     assert!(g.pick());
@@ -396,7 +396,7 @@ fn kitchen_recovery_requires_empty_station_and_bag_space() {
         g.data.kitchens.clear();
         g.data.bag.fill(Stack {
             id: 0,
-            n: 100,
+            n: items::STACK_LIMIT,
             ..Default::default()
         });
         assert!(settlement::recover(&mut g.data, point).is_some());
@@ -479,7 +479,10 @@ fn light_gestures_and_middle_click_use_the_actual_world() {
         let c = Controls { shift, ..copy };
         let msg = serde_json::to_string(&c).unwrap();
         run(&mut g, machine, serde_json::from_str(&msg).unwrap());
-        assert_eq!(items::count(&g.data.bag, id), if shift { 101 } else { 1 });
+        assert_eq!(
+            items::count(&g.data.bag, id),
+            if shift { items::STACK_LIMIT + 1 } else { 1 }
+        );
     }
     assert_eq!(g.data.world.factory.units.len(), 1);
 }

@@ -3,7 +3,8 @@ use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 pub const TORCH: usize = crate::industry::catalog::END;
 pub const FLOAT: usize = TORCH + 1;
-const RANGE_SCALE: f32 = 4.0;
+pub const RANGE_GAIN: f32 = 3.0;
+const RANGE_SCALE: f32 = 4.0 * RANGE_GAIN;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Light {
     pub p: Vec2,
@@ -114,6 +115,17 @@ pub fn gesture(g: &mut Game, c: &Controls, p: Vec2) -> bool {
 }
 pub fn draw(d: &Island, o: Vec2, u: &Ui, lights: &mut Vec<(Vec2, f32)>) {
     for l in &d.world.lights {
+        // 光圈可覆盖屏幕，即使灯具本身已经离开可见区。
+        let r = radius(l.id);
+        let bounds = crate::viewport::bounds();
+        let screen = l.p + o;
+        let nearest = screen.clamp(
+            vec2(bounds.x, bounds.y),
+            vec2(bounds.right(), bounds.bottom()),
+        );
+        if screen.distance_squared(nearest) < r * r {
+            lights.push((l.p, r));
+        }
         let q = center(l, d.time);
         if !crate::viewport::expanded(Rect::new(-250., -250., 1780., 1220.)).contains(q + o) {
             continue;
@@ -121,7 +133,6 @@ pub fn draw(d: &Island, o: Vec2, u: &Ui, lights: &mut Vec<(Vec2, f32)>) {
         let floating = l.id == FLOAT;
         let p = (q + o).round();
         let k = (d.time * 7. + l.p.y).sin();
-        lights.push((l.p, radius(l.id)));
         let foot = o + l.p + Vec2::Y * 7.;
         draw_ellipse(foot.x, foot.y, 10., 3., 0., Color::from_rgba(5, 26, 39, 93));
         let halo = if floating {
@@ -173,5 +184,8 @@ fn torch_batch_powers_a_hover_lantern_and_can_be_saved() {
     assert!(valid(&loaded.world));
     assert_ne!(center(l, 0.), center(l, 1.));
     assert!(lit(&loaded.world, l.p + Vec2::X * 220.));
-    assert!(!lit(&loaded.world, l.p + Vec2::X * 910.));
+    assert_eq!(radius(TORCH), 1392.);
+    assert_eq!(radius(FLOAT), 2700.);
+    assert!(lit(&loaded.world, l.p + Vec2::X * 2699.));
+    assert!(!lit(&loaded.world, l.p + Vec2::X * 2700.));
 }

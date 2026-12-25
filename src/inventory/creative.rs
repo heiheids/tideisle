@@ -3,7 +3,7 @@ use super::*;
 use std::{borrow::Cow, sync::LazyLock};
 
 // 限定在背包列的右上角，与右侧物品搜索及清除搜索按钮完全分离。
-const CLEAR: Rect = Rect::new(617., 90., 39., 39.);
+pub(super) const CLEAR: Rect = Rect::new(617., 90., 39., 39.);
 const CONFIRM: Rect = Rect::new(470., 90., 136., 39.);
 
 /// 同一物品可同时出现在随身和工作台配方里；按站点顺序只保留第一份。

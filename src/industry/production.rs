@@ -54,10 +54,10 @@ pub(super) fn accepts(u: &Unit, id: usize) -> bool {
 }
 pub(super) fn capacity(u: &Unit, id: usize) -> u32 {
     if id == LUBE && mechanical(u.id) {
-        return 100u32.saturating_sub(u.lube.n);
+        return items::STACK_LIMIT.saturating_sub(u.lube.n);
     }
     if (u.id == GENERATOR && id == FUEL) || (u.id == LOGGER && id == 8) {
-        return 100u32.saturating_sub(items::count(&u.input, id));
+        return items::STACK_LIMIT.saturating_sub(items::count(&u.input, id));
     }
     active(u)
         .and_then(|r| {

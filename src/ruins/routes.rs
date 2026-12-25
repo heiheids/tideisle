@@ -118,6 +118,8 @@ fn facilities_across_runs() {
                 assert_eq!(crate::gear::level(weapon.id), r.tier() as usize + 2);
                 assert!(crate::gear::valid(d.loot[1].item));
                 assert_eq!(d.loot[1].item.id, 274);
+                assert_eq!(d.loot[1].item.n, 1);
+                assert_eq!(d.loot[1].item.roll.grade + 1, r.tier());
                 assert_eq!(r.used_facilities(&d), (true, true));
                 d.loot.clear();
                 renew(&mut d, id);

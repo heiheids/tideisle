@@ -3,6 +3,12 @@ use super::*;
 mod machining;
 mod smith;
 
+// 一组交易结果为 100 + 数量，低 8 位已放不下；不得把数量误当作铁匠副页。
+pub(super) const PAGE_BITS: u32 = 16;
+pub(super) const RESULT_MASK: usize = (1 << PAGE_BITS) - 1;
+const MAX_TRADE: usize = 100 + items::STACK_LIMIT as usize;
+type Batch = Option<Vec<(usize, items::Stack)>>;
+
 #[test]
 fn creative_trades_waive_payment_but_respect_capacity_and_gift_cooldown() {
     let mut d = Island {
@@ -19,7 +25,7 @@ fn creative_trades_waive_payment_but_respect_capacity_and_gift_cooldown() {
         pointer: row(0, 0).center(),
         ..Default::default()
     };
-    assert!(!update(&mut d, &c, i, 0, &mut status));
+    assert!(!update(&mut d, &c, i, 0, &mut status, &mut None));
     assert_eq!((status, d.coins, items::count(&d.bag, 67)), (1, 0, 1));
     let bag = d.bag.clone();
     for n in 0..=CHEF {
@@ -37,7 +43,7 @@ fn creative_trades_waive_payment_but_respect_capacity_and_gift_cooldown() {
     assert_eq!(shells::click(&mut d, i, 0, gift), Some(9));
     d.bag.fill(items::Stack {
         id: 0,
-        n: 100,
+        n: items::STACK_LIMIT,
         ..Default::default()
     });
     assert_eq!(trade(&mut d, i, 0, 0, false), 3);
@@ -181,7 +187,14 @@ pub(crate) fn row(n: usize, j: usize) -> Rect {
         step - 5.,
     )
 }
-pub fn update(d: &mut Island, c: &Controls, i: usize, n: usize, status: &mut usize) -> bool {
+pub fn update(
+    d: &mut Island,
+    c: &Controls,
+    i: usize,
+    n: usize,
+    status: &mut usize,
+    batch: &mut Batch,
+) -> bool {
     if c.back
         || c.bag
         || c.pack
@@ -190,17 +203,18 @@ pub fn update(d: &mut Island, c: &Controls, i: usize, n: usize, status: &mut usi
         || n >= population(&d.world, i)
         || d.player.distance(resident(d, i, n)) > 205.
     {
+        *batch = None;
         return true;
     }
     // 铁匠高位 1..=65 用于重铸，66 用于零件加工；副页内点击不能穿透。
-    if job(n) == 2 && (machining::update(d, c, status) || smith::update(d, c, status)) {
+    if job(n) == 2 && (machining::update(d, c, status) || smith::update(d, c, status, batch)) {
         return false;
     }
-    let page = *status >> 8;
+    let page = *status >> PAGE_BITS;
     if job(n) == CHEF
         && let Some(next) = chef::navigate(c, page)
     {
-        *status = next << 8;
+        *status = next << PAGE_BITS;
         return false;
     }
     if c.pressed {
@@ -213,15 +227,22 @@ pub fn update(d: &mut Island, c: &Controls, i: usize, n: usize, status: &mut usi
             Some(trade(d, i, n, j, c.shift))
         });
         if let Some(code) = result {
-            *status = (page << 8) | code;
+            *status = (page << PAGE_BITS) | code;
         }
     }
     false
 }
 
-pub fn panel(d: &Island, u: &Ui, i: usize, n: usize, status: usize) {
-    let page = status >> 8;
-    let status = status & 255;
+pub fn panel(
+    d: &Island,
+    u: &Ui,
+    i: usize,
+    n: usize,
+    status: usize,
+    batch: Option<&[(usize, items::Stack)]>,
+) {
+    let page = status >> PAGE_BITS;
+    let status = status & RESULT_MASK;
     crate::viewport::veil(Color::new(0., 0.05, 0.1, 0.7));
     u.boxy(Rect::new(148., 36., 984., 648.), 0x102f3c);
     layout::portrait(u, job(n), vec2(222., 90.), 83.);
@@ -245,7 +266,7 @@ pub fn panel(d: &Island, u: &Ui, i: usize, n: usize, status: usize) {
         if page == machining::PAGE {
             return machining::draw(d, u, status);
         }
-        return smith::draw(d, u, page, status);
+        return smith::draw(d, u, page, status, batch);
     }
     for (x, label, color, edge) in [
         (172., u.tr("买入", "BUY"), GOLD, 0x875729),
@@ -365,10 +386,25 @@ pub fn panel(d: &Island, u: &Ui, i: usize, n: usize, status: usize) {
         10 => u.tr("好感已满，贝壳已保留", "Friendship maxed · shell kept"),
         11 => u.tr("缺少这种贝壳", "No such shell"),
         21..=25 => u.tr("赠礼成功 · 个人好感", "Gift accepted · friendship"),
-        0 if d.rules.creative() => u.gesture("创造：买入免金币，卖出、赠贝不耗物品 · Shift + 左键交易一组", "Creative: free purchases, no items spent · Shift + click for a stack", "创造：买入免金币，卖出、赠贝不耗物品 · 双指整组交易", "Creative: free purchases, no items spent · Two fingers for a stack"),
-        0 if job(n) == CHEF => u.gesture("点击学会食谱 · 滚轮翻页 · Shift + 点击卖一组原料", "Click to learn · scroll for more · Shift + click to sell a stack", "点按学会食谱 · 滑动翻页 · 双指卖一组原料", "Tap to learn · Swipe for more · Two fingers to sell a stack"),
-        0 if job(n) != 3 => u.gesture("每人每天首次交易或赠礼增加 1～5 好感 · Shift＋左键整组交易", "First trade or gift per villager each day: +1–5 friendship · Shift+click: stack", "每人每天首次交易或赠礼增加 1～5 好感 · 双指整组交易", "First trade or gift per villager each day: +1–5 friendship · Two fingers: stack"),
-        102..=200 => u.tr("交易成功", "Trade complete"),
+        0 if d.rules.creative() => u.gesture(
+            "创造：买入免金币，卖出、赠贝不耗物品 · Shift + 左键交易一组",
+            "Creative: free purchases, no items spent · Shift + click for a stack",
+            "创造：买入免金币，卖出、赠贝不耗物品 · 双指整组交易",
+            "Creative: free purchases, no items spent · Two fingers for a stack",
+        ),
+        0 if job(n) == CHEF => u.gesture(
+            "点击学会食谱 · 滚轮翻页 · Shift + 点击卖一组原料",
+            "Click to learn · scroll for more · Shift + click to sell a stack",
+            "点按学会食谱 · 滑动翻页 · 双指卖一组原料",
+            "Tap to learn · Swipe for more · Two fingers to sell a stack",
+        ),
+        0 if job(n) != 3 => u.gesture(
+            "每人每天首次交易或赠礼增加 1～5 好感 · Shift＋左键整组交易",
+            "First trade or gift per villager each day: +1–5 friendship · Shift+click: stack",
+            "每人每天首次交易或赠礼增加 1～5 好感 · 双指整组交易",
+            "First trade or gift per villager each day: +1–5 friendship · Two fingers: stack",
+        ),
+        102..=MAX_TRADE => u.tr("交易成功", "Trade complete"),
         _ => u.tr(
             "每日零点换货 · 限量特供全岛共享",
             "Stock resets at midnight · specials are shared",
@@ -378,7 +414,7 @@ pub fn panel(d: &Island, u: &Ui, i: usize, n: usize, status: usize) {
     if (21..=25).contains(&status) {
         note.push_str(&format!(" +{}", status - 20));
     }
-    if (102..=200).contains(&status) {
+    if (102..=MAX_TRADE).contains(&status) {
         note.push_str(&format!(" × {}", status - 100));
     }
     if job(n) == 3 {
@@ -420,7 +456,11 @@ pub fn panel(d: &Island, u: &Ui, i: usize, n: usize, status: usize) {
     );
     if job(n) == 2 {
         u.button(machining::OPEN, u.tr("零件加工", "Machine parts"), true);
-        u.button(smith::OPEN, u.tr("重铸 / 装备拆解", "Reforge / Salvage"), true);
+        u.button(
+            smith::OPEN,
+            u.tr("重铸 / 装备拆解", "Reforge / Salvage"),
+            true,
+        );
     }
 }
 

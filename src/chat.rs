@@ -1,5 +1,6 @@
 //! 本地聊天栏。输入草稿与历史只属于本次会话，不写入世界存档。
 //! 联机仅发送 clean 后的正文；发送人由房主按席位决定，不能由正文指定。
+use crate::input::{Bind, Bindings};
 use macroquad::prelude::*;
 use std::{collections::VecDeque, time::Instant};
 
@@ -115,14 +116,14 @@ impl Chat {
         }
         None
     }
-    /// 仅主场景抢占 Tab；不消费其他页（背包搜索、起名、联机等）的字符队列。
-    pub fn input(&mut self, enabled: bool) -> Option<String> {
+    /// 仅主场景响应聊天键；不消费其他页（背包搜索、起名、联机等）的字符队列。
+    pub fn input(&mut self, enabled: bool, keys: &Bindings) -> Option<String> {
         if !enabled {
             self.close();
             return None;
         }
         if !self.open() {
-            if is_key_pressed(KeyCode::Tab) {
+            if is_key_pressed(keys.code(Bind::Chat)) {
                 while get_char_pressed().is_some() {}
                 macroquad::miniquad::window::set_ime_enabled(true);
                 self.draft = Some(String::new());

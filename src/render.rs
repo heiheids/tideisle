@@ -8,6 +8,28 @@ use crate::{
     ui::{self, Ui},
 };
 use macroquad::prelude::*;
+
+fn hearth_radius(oven: bool) -> f32 {
+    if oven { 95. * crate::lighting::RANGE_GAIN } else { crate::settlement::radius(62) }
+}
+
+// 火焰贴图出屏后，仍需结算覆盖视野的光圈。
+fn hearth_in_view(bounds: Rect, center: Vec2, oven: bool) -> bool {
+    let nearest = center.clamp(vec2(bounds.x, bounds.y), vec2(bounds.right(), bounds.bottom()));
+    nearest.distance_squared(center) <= hearth_radius(oven).powi(2)
+}
+
+#[test]
+fn offscreen_hearth_still_lights_the_near_edge() {
+    let b = Rect::new(0., 0., 1280., 720.);
+    for oven in [true, false] {
+        let r = hearth_radius(oven);
+        assert!(hearth_in_view(b, vec2(500., -r + 1.), oven));
+        assert!(!hearth_in_view(b, vec2(500., -r - 1.), oven));
+        assert!(!hearth_in_view(b, vec2(-r, -r), oven));
+    }
+}
+
 pub struct Art {
     paving: Texture2D,
     pub people: Texture2D,
@@ -365,6 +387,18 @@ impl Art {
         t: f32,
         u: &Ui,
     ) -> Option<(crate::items::Stack, Rect)> {
+        self.paint_with_placement(g, sea, menu, t, u, false)
+    }
+
+    pub fn paint_with_placement(
+        &self,
+        g: &Game,
+        sea: &Sea,
+        menu: bool,
+        t: f32,
+        u: &Ui,
+        placing: bool,
+    ) -> Option<(crate::items::Stack, Rect)> {
         let d = &g.data;
         let w = &d.world;
         let o = if menu { vec2(640., 410.) } else { g.origin() };
@@ -400,10 +434,15 @@ impl Art {
             }
         }
         crate::industry::draw(d, o, u, t, &self.farms);
-        let placement = (!menu
-            && (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt)))
-        .then(|| g.placing())
-        .flatten();
+        let placement = if menu {
+            None
+        } else if placing {
+            g.placing()
+        } else if !ui::touch_hints() && interior.is_none() {
+            g.direct_seed(u.cursor - o)
+        } else {
+            None
+        };
         let preview = placement
             .filter(|_| g.mode.is_none() && !crate::rest::active(d) && g.meal_progress().is_none())
             .map(|id| (id, g.preview_site(id, u.cursor)));
@@ -431,7 +470,7 @@ impl Art {
                 continue;
             }
             if s.id == crate::settlement::OVEN {
-                if visible(s.p) {
+                if visible(s.p) || hearth_in_view(crate::viewport::bounds(), o + s.p, true) {
                     list.push((s.p, Layer::Hearth { oven: true }));
                 }
                 continue;
@@ -461,7 +500,7 @@ impl Art {
         }
 
         for &p in &w.fires {
-            if visible(p) {
+            if visible(p) || hearth_in_view(crate::viewport::bounds(), o + p, false) {
                 list.push((p, Layer::Hearth { oven: false }));
             }
         }
@@ -483,7 +522,7 @@ impl Art {
                         isle: *i,
                         back: false,
                     });
-                    lights.push((i.p, 96.));
+                    lights.push((i.p, 96. * crate::lighting::RANGE_GAIN));
                 }
             }
         }
@@ -539,14 +578,11 @@ impl Art {
                 Layer::Hearth { oven } => {
                     let (lit, ready) = crate::kitchen::display(d, p);
                     if lit {
-                        let radius = if oven {
-                            95.
-                        } else {
-                            crate::settlement::radius(62)
-                        };
-                        lights.push((p, radius));
+                        lights.push((p, hearth_radius(oven)));
                     }
-                    self.hearth(pos, tint, oven, lit, ready, t);
+                    if visible(p) {
+                        self.hearth(pos, tint, oven, lit, ready, t);
+                    }
                 }
                 Layer::Rubber(growth, ready) => {
                     canopy::rubber(&self.rubber, p, pos, growth, ready, tint)
@@ -755,7 +791,7 @@ impl Art {
             g.line.rig(d, o, u);
         }
         for gate in &portals {
-            gate.hint(a, u);
+            gate.hint(a, d, u);
         }
         if !menu && interior.is_none() {
             crate::industry::resource_hints(d, o, u);
@@ -769,7 +805,11 @@ impl Art {
         if let Some((id, (site, ok))) = preview {
             let cursor = o + site;
             let c = if ok { LIME } else { Color::from_hex(0xff714d) };
-            let light = crate::settlement::radius(if id == 10 { 62 } else { id });
+            let light = match id {
+                crate::settlement::OVEN => hearth_radius(true),
+                10 => hearth_radius(false),
+                _ => crate::settlement::radius(id),
+            };
             if light > 0. {
                 draw_circle_lines(
                     cursor.x,
@@ -794,7 +834,7 @@ impl Art {
                     let q = cursor + vec2(0., 42.);
                     u.boxy(Rect::new(q.x - 87., q.y - 13., 174., 26.), 0x184353);
                     u.text(
-                        u.tr("Alt + 左键  旋转", "Alt + Left: Rotate"),
+                        u.gesture("Alt + 左键  旋转", "Alt + Left: Rotate", "松开放置", "Release to place"),
                         q,
                         16,
                         0xffea90,

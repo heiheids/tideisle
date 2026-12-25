@@ -199,7 +199,7 @@ impl Maps {
             self.drag = None;
             return true;
         }
-        if c.pressed && (self.hunt_click(d, p) || self.offshore_click(d, p)) {
+        if c.pressed && (self.hunt_click(d, p) || self.offshore_click(d, p) || self.gate_click(d, p)) {
             self.drag = None;
             return false;
         }
@@ -340,7 +340,7 @@ impl Maps {
             self.target(d),
             self.show_all && d.rules.creative(),
         );
-        // 创造模式地牢层独立于「显示全图」，不会改变探索进度。
+        // 创造模式地牢层独立于「显示全图」，生存只为已探明入口绘制航线。
         ui.boxy(rect(884., 109., 313., 521.), 0x1c4b57);
         ui.button(hunts::KEY, ui.tr("图例", "Chart key"), !self.hunts);
         ui.button(hunts::HUNT, ui.tr("词条寻宝", "Affix hunt"), self.hunts);
@@ -375,16 +375,17 @@ impl Maps {
                 "标记：左键导航 · 右键改名或删除", "Pin: left guide · right rename/delete",
                 "标记：点按导航 · 长按改名或删除", "Pin: tap guide · hold rename/delete",
             );
-            for (row, text) in [
-                ui.tr("航海笔记", "Chart notes"),
-                if d.rules.creative() {
-                    ui.gesture("数字为地牢等级 · 悬停看详情", "Dungeon tiers · Hover for details", "数字为地牢等级 · 点按看详情", "Dungeon tiers · Tap for details")
+            if d.rules.creative() {
+                ui.button(pins::REVEAL, if self.show_all {
+                    ui.tr("恢复迷雾", "Restore fog")
                 } else {
-                    ui.tr(
-                        "探索揭开迷雾 · 放大查看实景",
-                        "Explore · Zoom for details",
-                    )
-                },
+                    ui.tr("一键显示全图", "Reveal map")
+                }, self.show_all);
+                ui.text(ui.gesture("数字为地牢等级 · 悬停看详情", "Dungeon tiers · Hover for details", "数字为地牢等级 · 点按看详情", "Dungeon tiers · Tap for details"), vec2(1040., 314.), 16, PAPER, 282.);
+            } else {
+                self.draw_gate_guide(d, ui);
+            }
+            for (row, text) in [
                 ui.gesture("悬停查看海域", "Hover for sea", "点按看海域", "Tap for sea"),
                 pin_tip,
                 ui.gesture("左键或中键拖动 · 滚轮缩放", "Left / middle drag · Scroll to zoom", "单指拖动 · 双指缩放", "Drag to pan · Pinch to zoom"),
@@ -393,19 +394,7 @@ impl Maps {
             .into_iter()
             .enumerate()
             {
-                if row == 0 && d.rules.creative() {
-                    ui.button(
-                        pins::REVEAL,
-                        if self.show_all {
-                            ui.tr("恢复迷雾", "Restore fog")
-                        } else {
-                            ui.tr("一键显示全图", "Reveal map")
-                        },
-                        self.show_all,
-                    );
-                    continue;
-                }
-                if row == 2 {
+                if row == 0 {
                     ui.text(text, vec2(957., 349.), 15, PAPER, 104.);
                     for (z, label) in ["寒", "温", "亚热", "热"].into_iter().enumerate() {
                         let x = 1031. + z as f32 * 40.;
@@ -419,10 +408,10 @@ impl Maps {
                     }
                     continue;
                 }
-                let title = row == 0 || row == 5;
+                let title = row == 3;
                 ui.text(
                     text,
-                    vec2(1040., 279. + row as f32 * 35.),
+                    vec2(1040., 349. + row as f32 * 35.),
                     if title { 19 } else { 16 },
                     if title { GOLD } else { PAPER },
                     282.,
@@ -459,9 +448,13 @@ impl Maps {
             } else {
                 d.world.isles.iter().find(|i| i.p == goal).map_or("", |i| i.title(ui.en))
             };
+            let status = d.world.isles.iter()
+                .find(|i| self.pin_route.is_none() && i.p == goal && crate::dungeon::site(&d.world.isles, i))
+                .map(|i| format!(" · {}", gates::reset_status(d, i, ui.en)))
+                .unwrap_or_default();
             ui.text(
                 &format!(
-                    "{} · {} · {}",
+                    "{} · {} · {}{status}",
                     ui.tr("直线参考", "Direct bearing"),
                     title,
                     offshore::distance(goal - route::origin(d), ui.en)
@@ -777,7 +770,7 @@ fn draw_chart(v: Projection, d: &Island, ui: &Ui<'_>, art: &crate::render::Art, 
     terrain(v, big, d, reveal, ui, art);
     for (id, isle) in d.world.isles.iter().enumerate() {
         let p = v.screen(isle.p);
-        if !(big && d.rules.creative())
+        if !big
             && v.visible(p, 10.)
             && (reveal || d.explored.contains(isle.p))
             && let Some(theme) = crate::ruins::theme(&d.world, id)
@@ -853,38 +846,7 @@ fn draw_chart(v: Projection, d: &Island, ui: &Ui<'_>, art: &crate::render::Art, 
             .world
             .region(cursor)
             .filter(|i| reveal || d.explored.contains(i.p));
-        if let Some(isle) = region.filter(|i| crate::dungeon::site(&d.world.isles, i)) {
-            let plan = crate::ruins::plan(&d.world, isle);
-            let point = offshore::tooltip(ui.cursor, 252., 110.) - vec2(0., 24.);
-            ui.boxy(rect(point.x - 126., point.y - 31., 252., 110.), INK);
-            ui.text(
-                &offshore::distance(isle.p - start, ui.en),
-                point + vec2(0., 61.),
-                15,
-                PAPER,
-                239.,
-            );
-            ui.text(
-                &crate::loot::hint(isle.biome, ui.en),
-                point + vec2(0., 37.),
-                16,
-                0x80ebd1,
-                239.,
-            );
-            ui.text(isle.title(ui.en), point - vec2(0., 13.), 16, PAPER, 239.);
-            let level = crate::ruins::tier(isle, plan.theme);
-            ui.text(
-                &format!(
-                    "{} · {}",
-                    plan.name[ui.en as usize],
-                    crate::ruins::tier_label(level, ui.en)
-                ),
-                point + vec2(0., 13.),
-                16,
-                GOLD,
-                239.,
-            );
-        } else if let Some(isle) = region {
+        if let Some(isle) = region {
             let point = offshore::tooltip(ui.cursor, 234., 56.);
             ui.boxy(rect(point.x - 117., point.y - 28., 234., 56.), INK);
             ui.text(isle.title(ui.en), point - vec2(0., 11.), 16, PAPER, 222.);

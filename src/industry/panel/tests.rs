@@ -81,18 +81,18 @@ fn full_inventory_rolls_back_and_single_right_click_succeeds() {
         ..Default::default()
     };
     m.output[0] = batch;
-    d.bag.fill(Stack { n: 100, ..batch });
-    d.bag[63].n = 99;
+    d.bag.fill(Stack { n: 500, ..batch });
+    d.bag[63].n = 499;
     d.world.factory.units.push(m);
     let mut c = click(Grid::Output.cell(0));
     assert!(!update(&mut d, 0, &c));
     assert_eq!(d.world.factory.units[0].output[0], batch);
-    assert_eq!(d.bag[63].n, 99);
+    assert_eq!(d.bag[63].n, 499);
     c.right = true;
     c.pressed = false;
     assert!(!update(&mut d, 0, &c));
     assert_eq!(d.world.factory.units[0].output[0].n, 5);
-    assert_eq!(d.bag[63].n, 100);
+    assert_eq!(d.bag[63].n, 500);
 }
 
 #[test]
@@ -132,12 +132,12 @@ fn machine_specific_storage_and_oil_are_independent() {
         d.world.factory.units.push(m);
         d.bag[0] = Stack {
             id: LUBE,
-            n: 100,
+            n: items::STACK_LIMIT,
             ..Default::default()
         };
         update(&mut d, 0, &click(Grid::Bag.cell(0)));
         let u = &d.world.factory.units[0];
-        assert_eq!((u.lube.n, d.bag[0].n), (100, 0), "{id}");
+        assert_eq!((u.lube.n, d.bag[0].n), (500, 0), "{id}");
         assert!(crate::industry::buffers::valid(u));
         for i in 0..input {
             assert!(!input_grid(id).cell(i).overlaps(&oil_grid(id).cell(0)));
@@ -146,6 +146,6 @@ fn machine_specific_storage_and_oil_are_independent() {
             assert!(!output_grid(id).cell(i).overlaps(&oil_grid(id).cell(0)));
         }
         update(&mut d, 0, &click(oil_grid(id).cell(0)));
-        assert_eq!(items::count(&d.bag, LUBE), 100);
+        assert_eq!(items::count(&d.bag, LUBE), 500);
     }
 }

@@ -1,7 +1,7 @@
 //! 列为普通、精英、首领、宝匣；稀有档沿用装备系统的高品质双词条。
 use super::*;
-// 保留原始阈值，击杀以 400 为分母，宝匣仍为 100。
-const RARE: [[u16; 4]; 3] = [[2, 12, 35, 8], [6, 30, 65, 24], [12, 55, 100, 60]];
+// 击杀以 400 为分母，宝匣以 100 为分母；三级小怪与首领分别为 10% 和 50%。
+const RARE: [[u16; 4]; 3] = [[2, 12, 35, 8], [6, 30, 65, 24], [40, 55, 200, 60]];
 const MOB_ROLL: u16 = 400;
 
 fn reward(biome: Biome, tier: u8, source: usize, pool: u8, quality: u16) -> items::Stack {
@@ -92,7 +92,16 @@ fn progression_and_exact_rare_odds() {
                     assert!(gear::armor(s) >= 8.);
                 }
             }
-            assert_eq!(rare, RARE[tier as usize - 1][source]);
+            let rolls = if source == 3 { 100 } else { MOB_ROLL };
+            let basis_points = [
+                [50, 300, 875, 800],
+                [150, 750, 1625, 2400],
+                [1000, 1375, 5000, 6000],
+            ];
+            assert_eq!(
+                u32::from(rare) * 10_000,
+                basis_points[tier as usize - 1][source] * u32::from(rolls)
+            );
             assert!(rare > last);
             last = rare;
         }

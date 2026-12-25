@@ -148,15 +148,15 @@ pub(crate) fn draw(d: &Island, o: Vec2, u: &Ui, t: f32) -> Option<(items::Stack,
         let status = if full {
             u.tr("背包已满", "Bag full").to_owned()
         } else if crate::ui::touch_hints() && focus.is_some_and(|f| f.0 == g.index) {
-            u.tr("按住「拾取」或长按物品", "Hold Gather or hold item").to_owned()
+            u.tr("轻点物品或按住「拾取」", "Tap item or hold Gather").to_owned()
         } else if focus.is_some_and(|f| f.0 == g.index) {
             format!(
                 "[{}] {}",
                 d.settings.keys.label(crate::input::Bind::Action),
-                u.tr("拾取 / 右键", "Take / RMB")
+                u.tr("拾取 / 点击", "Take / Click")
             )
         } else {
-            u.gesture("右键走近拾取", "RMB: walk & take", "长按走近拾取", "Hold to walk & take").to_owned()
+            u.gesture("点击走近拾取", "Click to walk & take", "轻点走近拾取", "Tap to walk & take").to_owned()
         };
         let grade = s.roll.grade as usize;
         let name = items::name(s.id, d.en);

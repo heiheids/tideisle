@@ -143,18 +143,18 @@ impl Chat {
         None
     }
 
-    pub fn draw(&self, u: &Ui, placing: bool) {
+    pub fn draw(&self, u: &Ui, placing: bool, keys: &Bindings) {
         let b = crate::viewport::bounds();
         if self.open() && crate::ui::touch_hints() {
             let r = editor_camera(b);
             set_camera(&crate::viewport::camera(r));
-            self.draw_in(u, placing, r);
+            self.draw_in(u, placing, r, keys);
             set_camera(&crate::viewport::camera(b));
         } else {
-            self.draw_in(u, placing, b);
+            self.draw_in(u, placing, b, keys);
         }
     }
-    fn draw_in(&self, u: &Ui, placing: bool, b: Rect) {
+    fn draw_in(&self, u: &Ui, placing: bool, b: Rect, keys: &Bindings) {
         let x = if self.open() && crate::ui::touch_hints() {
             touch_buttons(b)[1].x - WIDTH - 8.
         } else {
@@ -225,7 +225,7 @@ impl Chat {
             bottom -= 28.;
             u.boxy(Rect::new(x, bottom, 94., 28.), INK);
             u.text(
-                u.gesture("Tab 聊天", "Tab Chat", "聊天", "Chat"),
+                &format!("{} {}", keys.label(Bind::Chat), u.tr("聊天", "Chat")),
                 vec2(x + 47., bottom + 14.),
                 15,
                 MINT,

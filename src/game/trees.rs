@@ -19,6 +19,40 @@ pub(super) fn rewards(extra: u32, tree: Option<&crate::orchard::Tree>) -> Vec<(u
 }
 
 impl Game {
+    // 玩家种植的浆果丛是建筑，橡胶树则在工业资源层；均不是普通树的 Node。
+    // 只退还一份种植材料，成熟产物仍由采摘和割胶结算，不因砍掉、重种重复产出。
+    pub(super) fn uproot(&mut self, p: Vec2) -> bool {
+        use crate::{industry, settlement};
+        let d = &self.data;
+        let (at, item, site) = if let Some(h) = settlement::hit(&d.world, p)
+            && h.id == settlement::BERRIES
+        {
+            (h.p, 75, Some(h.i))
+        } else if let Some(at) = d.world.factory.resources.rubber_root(p, d.time) {
+            (at, industry::catalog::RUBBER_TREE, None)
+        } else {
+            return false;
+        };
+        if at.distance(d.player) > REACH {
+            self.warn("走近植物再砍伐", "Move closer to uproot the plant");
+            return true;
+        }
+        self.stop();
+        if !self.data.rules.creative() && !self.grant(at, &[(item, 1)]) {
+            return true;
+        }
+        let w = &mut self.data.world;
+        if let Some(i) = site {
+            // 不移动其它联机玩家已打开的工作站下标。
+            w.built[i].id = settlement::VACANT;
+        } else {
+            industry::cut_tree(w, at);
+        }
+        self.dirty = true;
+        self.cue = Some(Cue::Wood);
+        true
+    }
+
     pub(super) fn shake_tree(&mut self, p: Vec2) -> bool {
         let d = &self.data;
         let Some(root) = d

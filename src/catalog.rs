@@ -133,8 +133,8 @@ fn source(id: usize, en: bool) -> String {
         // 第一台机床的轴承不能依赖机床自身。
         ind::BEARING => {
             return [
-                "铁匠：合金锭×10（30%）或机床：合金锭×1 → ×2",
-                "Smith: 10 alloy (30%) or lathe: 1 alloy → 2",
+                "铁匠：10 合金锭，30%，连败 4 次下次必成；机床：1 锭制 2 个",
+                "Smith: 10 alloy, 30%, guaranteed after 4 misses. Lathe: 1 alloy → 2",
             ][e]
                 .into();
         }
@@ -294,8 +294,8 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
             _ => id,
         };
         let plant = [
-            "锄地后 Alt＋右键播种，收获 2～4 份",
-            "Till, then Alt+RMB to sow · yields 2–4",
+            "锄地后左键播种，收获 2～4 份",
+            "Till, then LMB to sow · yields 2–4",
         ][e];
         if crop != id {
             return (title, format!("{} · {plant}", items::name(crop, d.en)));
@@ -445,8 +445,8 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
             "Drag with LMB · Shift+LMB to reclaim",
         ],
         ind::FARM => [
-            "Alt＋右键分格播种 · 接电后收成送至邻接传送带",
-            "Alt+RMB sow · power to harvest onto a belt",
+            "左键分格播种 · 接电后收成送至邻接传送带",
+            "LMB to sow · power to harvest onto a belt",
         ],
         325..=330 => [
             "Alt＋右键种植 · 2～3 天结果，每次 2～6 个",
@@ -454,7 +454,8 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
         ],
         339..=345 => ["可制成填海方块或地板", "Craft fill blocks or floors"],
         0 => ["建造木屋、地板和木筏", "Build floors, cottages and rafts"],
-        crate::items::CANTEEN => ["可饮用五次，手持右键点击淡水装满","Five drinks. Hold it and right-click fresh water to refill"],
+        crate::items::CANTEEN if crate::ui::touch_hints() => ["长按淡水装满，点「进食」喝水，可喝五次", "Hold fresh water to fill. Tap Eat to drink (5 uses)"],
+        crate::items::CANTEEN => ["右键淡水装满，对准角色按住右键喝水，可喝五次", "RMB on fresh water to fill. Hold RMB on yourself to drink (5 uses)"],
         1 => ["石墙、熔炉与填海材料", "Walls, furnaces and reclamation"],
         2 => [
             "Alt＋右键回填一小格，加泥土制沙土，加石块制沙砾",
@@ -671,7 +672,7 @@ fn catalog_points_to_first_sources_and_sowing() {
                 &d,
             );
             assert!(title.contains(["野草", "wild grass"][e]));
-            assert!(usage.contains("Alt") && usage.contains('4'));
+            assert!(usage.contains(["左键", "LMB"][e]) && usage.contains('4'));
         }
         for id in (371..=383).chain([286]) {
             assert!(source(id, en).contains(["工作台", "Bench"][e]));

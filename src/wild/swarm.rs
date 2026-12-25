@@ -100,7 +100,7 @@ pub(super) fn populate(out: &mut Vec<Beast>, room: &ruins::Interior, start: usiz
             } else {
                 8
             };
-            a.hp = stats(a).hp;
+            a.hp = a.max_hp();
         }
     }
 }
@@ -297,7 +297,7 @@ mod tests {
             for run in 0..16 {
                 r.plan = std::rc::Rc::new(Plan::generate(&r.isle, run));
                 let mut w = Wild::quiet();
-                w.populate(&r, 0., 0);
+                w.populate(&r, 0., 0, false);
                 assert_eq!(w.animals.len(), 960);
                 let boss = w.animals.iter().find(|a| a.rank == 2).unwrap().p;
                 let mut cells = std::collections::HashSet::new();

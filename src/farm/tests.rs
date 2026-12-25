@@ -103,7 +103,7 @@ fn right_click_tills_and_alt_sows_the_food_itself() {
         };
         g.data.bag.fill(Stack {
             id: 0,
-            n: 100,
+            n: items::STACK_LIMIT,
             ..Default::default()
         });
         g.update(&action, 0.01);
@@ -115,6 +115,98 @@ fn right_click_tills_and_alt_sows_the_food_itself() {
         assert_eq!(g.data.world.built[0].id, VACANT);
         assert_eq!(g.data.world.farmland, [Vec2::ZERO]);
     }
+}
+
+#[test]
+fn tap_sows_only_on_tilled_soil_and_consumes_once() {
+    for (item, crop) in [
+        (4, 4),
+        (56, 4),
+        (67, 13),
+        (71, 13),
+        (422, 19),
+        (423, 20),
+        (424, 21),
+    ] {
+        let mut g = field();
+        equip(&mut g, item);
+        g.data.bag[56].n = 2;
+        let click = Controls {
+            pointer: g.origin() + vec2(8., -7.),
+            pressed: true,
+            ..Default::default()
+        };
+        g.update(&click, 0.01);
+        assert!(g.data.world.built.is_empty());
+        assert_eq!(g.data.bag[56].n, 2);
+        g.data.world.farmland.push(Vec2::ZERO);
+        assert_eq!(g.direct_seed(click.pointer - g.origin()), Some(crop));
+        g.update(&click, 0.01);
+        g.update(&click, 0.01);
+        assert_eq!(g.data.world.built.len(), 1);
+        assert_eq!(g.data.world.built[0].id, crop);
+        assert_eq!(g.data.bag[56].n, 1);
+    }
+}
+
+#[test]
+fn guest_taps_share_the_tray_placement_and_range_checks() {
+    use crate::industry::{Unit, catalog::FARM, tray};
+    let mut g = field();
+    g.data.seat = 1;
+    let home = vec2(20., 20.);
+    let cell = tray::center(home, 3);
+    g.data.world.factory.units = vec![Unit::new(FARM, home)];
+    equip(&mut g, 422);
+    g.data.bag[56].n = 2;
+    let tap = |g: &mut Game| {
+        let c = Controls {
+            pressed: true,
+            pointer: g.origin() + cell,
+            ..Default::default()
+        };
+        let wire = serde_json::to_vec(&c).unwrap();
+        g.update(&serde_json::from_slice(&wire).unwrap(), 0.01);
+    };
+    g.data.player = vec2(-230., 0.);
+    tap(&mut g);
+    assert_eq!(g.data.bag[56].n, 2);
+    assert!(tray::sample(&g.data.world, cell).is_none());
+    g.data.player = Vec2::ZERO;
+    tap(&mut g);
+    tap(&mut g);
+    assert_eq!(tray::sample(&g.data.world, cell), Some(422));
+    assert_eq!(g.data.bag[56].n, 1);
+    assert!(g.mode.is_none());
+}
+
+#[test]
+fn axe_returns_only_planted_berry_and_keeps_slot_indices() {
+    let mut g = field();
+    assert!(g.data.world.construct(BERRIES, Vec2::ZERO, 0., false));
+    assert!(g.data.world.construct(8, vec2(80., 0.), 0., true));
+    let click = Controls {
+        pointer: g.origin(),
+        pressed: true,
+        ..Default::default()
+    };
+    equip(&mut g, 31);
+    g.update(&click, 0.01);
+    assert_eq!(g.data.world.built[0].id, BERRIES);
+    g.data.bag.fill(Stack {
+        id: 75,
+        n: items::STACK_LIMIT,
+        ..Default::default()
+    });
+    equip(&mut g, 30);
+    g.update(&click, 0.01);
+    assert_eq!(g.data.world.built[0].id, BERRIES);
+    g.data.bag[0] = Stack::default();
+    g.update(&click, 0.01);
+    g.update(&click, 0.01);
+    assert_eq!(g.data.world.built[0].id, VACANT);
+    assert_eq!(g.data.world.built[1].id, 8);
+    assert_eq!((g.data.bag[0].id, g.data.bag[0].n), (75, 1));
 }
 
 #[test]
@@ -198,7 +290,7 @@ fn separate_seeds_require_two_free_slots_and_do_not_reroll() {
         g.data.time = crop.since + 121.;
         g.data.bag.fill(Stack {
             id: 0,
-            n: 100,
+            n: items::STACK_LIMIT,
             ..Default::default()
         });
         g.data.bag[0] = Stack::default();

@@ -260,8 +260,8 @@ pub(super) fn draw(d: &Island, m: &Unit, u: &Ui) {
             u,
             594.,
             u.tr(
-                "机油专格可存 100 桶，自动续用，每桶润滑 600 秒。",
-                "Stores 100 machine oil drums. Auto-refills every 600 s of operation.",
+                "机油专格可存 500 桶，自动续用，每桶润滑 600 秒。",
+                "Stores 500 machine oil drums. Auto-refills every 600 s of operation.",
             ),
             MINT,
         );

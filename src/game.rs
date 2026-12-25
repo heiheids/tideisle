@@ -897,7 +897,16 @@ impl Game {
             if c.shift && interior.is_none() && self.shift_recover(p) {
                 return;
             }
-            // 普通左键只负责工具、交战或采集，绝不消耗手里的建筑材料。
+            if interior.is_none() && !c.alt && !c.right {
+                if let Some(id) = self.direct_seed(p) {
+                    self.stop();
+                    return self.place(id, c);
+                }
+                if self.hand().is_some_and(crate::gear::axe) && self.uproot(p) {
+                    return;
+                }
+            }
+            // 除已翻耕的田地外，普通左键不消耗建筑材料。
             let fresh = self.data.water.fresh(p, self.data.time);
             if interior.is_none()
                 && let Some(rod @ (33 | 64..=66 | 284)) = self.hand()
@@ -939,6 +948,13 @@ impl Game {
                     let msg = water::dig(&mut self.data, p);
                     self.say(msg, Cue::Sand);
                     return;
+                }
+                // 只接管没有被攻击、播种、采集或工具占用的点按；按具体掉落物寻路。
+                if !c.alt && !c.shift && !c.right && c.axis == Vec2::ZERO {
+                    if self.walk_loot(p) {
+                        return;
+                    }
+                    self.walk_material(p);
                 }
             }
         }

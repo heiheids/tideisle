@@ -10,6 +10,7 @@ mod spawn;
 mod venom;
 pub(crate) use encounter::visit;
 mod charge;
+mod challenge;
 mod follow;
 mod foragers;
 mod frostwing;
@@ -30,6 +31,9 @@ use serde::{Deserialize, Serialize};
 pub(crate) use swarm::raid_preview;
 #[derive(Clone, Serialize, Deserialize)]
 struct Beast {
+    // 与实际剩余血量一起保存，避免读档、换代和切换难度重复乘算。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    challenge: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chief: Option<chief::Chief>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,7 +177,7 @@ impl Wild {
             })
     }
 }
-fn hostile(k: usize) -> bool {
+pub(crate) fn hostile(k: usize) -> bool {
     matches!(k,5..=8|10..=24)
 }
 // 以群岛半径确定基础等级。普通、精英、首领的生命值和尺寸共用同一组参数。
@@ -198,6 +202,9 @@ fn safe(p: Vec2) -> bool {
 }
 impl Beast {
     fn max_hp(&self) -> f32 {
+        self.base_hp() * if self.challenge { 3. } else { 1. }
+    }
+    fn base_hp(&self) -> f32 {
         if self.kind >= 13 {
             return swarm::stats(self).hp;
         }
@@ -415,7 +422,11 @@ fn simulate(d: &mut Island, dt: f32) -> Option<String> {
     let s = &mut d.stats;
     if s.venom > 0. {
         s.venom = (s.venom - dt).max(0.);
-        s.hp = (s.hp - dt * 0.8).max(0.);
+        let multiplier = challenge::incoming(d.challenge, s.venom_boss, &d.name);
+        s.hp = (s.hp - dt * 0.8 * multiplier).max(0.);
+        if s.venom == 0. {
+            s.venom_boss = false;
+        }
     }
     let area = region(d.player);
     for (i, a) in w.animals.iter_mut().enumerate() {
@@ -477,10 +488,12 @@ fn simulate(d: &mut Island, dt: f32) -> Option<String> {
         if swarm::small(a.kind) {
             if !peaceful && let Some(room) = &interior {
                 d.combat_until[0] = d.time + 0.45;
-                if let Some(hit) = swarm::pursue(a, room, d.player, d.time, dt, defense) {
+                if let Some(mut hit) = swarm::pursue(a, room, d.player, d.time, dt, defense) {
+                    hit.damage *= challenge::incoming(d.challenge, false, &d.name);
                     s.hp = (s.hp + hit.damage).max(0.);
-                    if a.kind == 14 {
-                        s.venom = s.venom.max(2.);
+                    if a.kind == 14 && s.venom < 2. {
+                        s.venom = 2.;
+                        s.venom_boss = false;
                     }
                     w.hits.push(hit);
                 }
@@ -572,9 +585,14 @@ fn simulate(d: &mut Island, dt: f32) -> Option<String> {
             }
             if let Some(raw) = hit {
                 use crate::moves::Action::*;
-                let damage = raw * a.offense() / defense;
+                let damage = raw * a.offense() / defense
+                    * challenge::incoming(d.challenge, a.rank == 2, &d.name);
                 s.hp = (s.hp - damage).max(0.);
+                let old_venom = s.venom;
                 action.apply(s, empowered);
+                if s.venom > old_venom {
+                    s.venom_boss = a.rank == 2;
+                }
                 if a.ice() {
                     s.cold = s.cold.max(if empowered { 5. } else { 3.5 });
                     if !empowered {
@@ -898,6 +916,16 @@ fn resolve(
     }
     Some(msg)
 }
+// 三级地牢怪潮先判定是否掉装备，再由地牢掉落表独立判定品质。
+fn swarm_drops(ticket: u8) -> bool {
+    ticket < 25
+}
+
+#[test]
+fn swarm_drop_rate_is_one_quarter() {
+    assert_eq!((0..100).filter(|&ticket| swarm_drops(ticket)).count(), 25);
+}
+
 /// 普攻、技能和持续伤害共用一次击杀结算。
 fn defeated(d: &mut Island, j: usize) -> String {
     let killed = d.wild.animals.swap_remove(j);
@@ -906,7 +934,7 @@ fn defeated(d: &mut Island, j: usize) -> String {
     } else {
         String::new()
     };
-    if killed.rank == 0 && (13..=21).contains(&killed.kind) && rand::gen_range(0, 100) >= 2 {
+    if killed.rank == 0 && swarm::small(killed.kind) && !swarm_drops(rand::gen_range(0, 100)) {
         return format!("{}{xp}", if d.en { "Swarm kill" } else { "击退怪潮" });
     }
     let item = crate::loot::trophy(
@@ -937,6 +965,7 @@ pub fn preview(d: &mut Island) {
     d.wild.animals.clear();
     for (k, x, y, r) in [(10, -121., 0., 2), (11, 65., 97., 1), (12, 125., -50., 2)] {
         let mut a = Beast {
+            challenge: d.challenge,
             chief: None,
             strain: None,
             venom: None,
@@ -1087,6 +1116,7 @@ fn day_hunt_venom_night_pursuit_and_dawn() {
     d.wild.spawn = 1000.;
     d.player = spawn::test_coast(&d);
     let animal = |kind, p| Beast {
+        challenge: false,
         chief: None,
         strain: None,
         venom: None,
@@ -1196,6 +1226,7 @@ fn boss_telegraph_dodge_and_armor() {
         d.player = p;
         d.wild.spawn = 500.;
         d.wild.animals.push(Beast {
+            challenge: false,
             chief: None,
             strain: None,
             venom: None,
@@ -1259,6 +1290,7 @@ fn crafted_rolls_and_boss_loot_stay_in_tier() {
         d.bag.fill(Default::default());
         d.time += 1.;
         d.wild.animals.push(Beast {
+            challenge: false,
             chief: None,
             strain: None,
             venom: None,

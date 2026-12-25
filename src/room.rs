@@ -673,6 +673,7 @@ mod tests {
                 mode: v.mode,
                 keys: Controls {
                     right: true,
+                    shift: true,
                     pointer: Vec2::new(734., 138.),
                     ..Default::default()
                 },

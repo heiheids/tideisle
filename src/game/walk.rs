@@ -79,6 +79,12 @@ impl Game {
     }
     /// 交互未消费时，检查滩涂、浆果和地上可捡的材料，最后才是普通地面。
     pub(super) fn walk_to(&mut self, p: Vec2) {
+        if !self.walk_material(p) {
+            self.begin_walk(Target::Ground(p));
+        }
+    }
+    // 左键拾取与右键寻路共用目标；左键点空地不会额外发起移动。
+    pub(super) fn walk_material(&mut self, p: Vec2) -> bool {
         let d = &self.data;
         if ruins::region(d.player).is_none() {
             if let Some(&(q, id)) = d
@@ -89,7 +95,7 @@ impl Game {
                 .min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p)))
             {
                 self.begin_walk(Target::Strand(q, id));
-                return;
+                return true;
             }
             if let Some(n) = d
                 .world
@@ -107,10 +113,10 @@ impl Game {
                 .min_by(|a, b| a.p.distance_squared(p).total_cmp(&b.p.distance_squared(p)))
             {
                 self.begin_walk(Target::Node(n.p, n.kind));
-                return;
+                return true;
             }
         }
-        self.begin_walk(Target::Ground(p));
+        false
     }
     fn collect_target(&mut self, target: Target, i: usize) {
         self.cancel_walk();

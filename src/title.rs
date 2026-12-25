@@ -226,109 +226,124 @@ fn first_visit_and_resume() {
     }
 }
 
-#[test]
-fn title_settings_only_replace_touched_fields() {
-    let mut p = Preferences::default();
-    let mut d = Island::default();
-    let old = d.settings;
-    d.settings.view_range = 2;
-    d.settings.music = 0;
-    d.settings.snap = true;
-    p.record(&d, old, d.en, d.mute);
-    d.settings = old;
-    d.settings.ui_scale = 0;
-    d.settings.autosave = false;
-    d.en = true;
-    p.apply(&mut d);
-    assert_eq!((d.settings.view_range, d.settings.ui_scale), (2, 0));
-    assert_eq!(d.settings.music, 0);
-    assert!(d.settings.snap && !d.settings.autosave && d.en);
-    d.settings = old;
-    p.apply(&mut d);
-    assert_eq!(d.settings, old);
-}
-
-// 只传递玩家在首页实际修改过的项目，不能用临时世界的默认值覆盖老存档的按键等设置。
-use crate::save::{Island, Settings};
-#[derive(Default)]
+// 只保存本机操作和显示偏好。世界规则、角色数据与进度不得进入这个文件。
+use crate::save::{self, Island, Settings};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
+const PREFS: &str = ".settings.json";
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Preferences {
-    en: Option<bool>,
-    mute: Option<bool>,
+    en: bool,
+    mute: bool,
     settings: Settings,
-    changed: [bool; 10],
 }
 impl Preferences {
-    pub fn record(&mut self, d: &Island, old: Settings, en: bool, mute: bool) {
-        if d.en != en {
-            self.en = Some(d.en);
-        }
-        if d.mute != mute {
-            self.mute = Some(d.mute);
-        }
-        let s = d.settings;
-        self.settings = s;
-        for (flag, new) in self.changed.iter_mut().zip([
-            s.fullscreen != old.fullscreen,
-            s.size != old.size,
-            s.keys != old.keys,
-            s.music != old.music,
-            s.autosave != old.autosave,
-            s.follow != old.follow,
-            s.show_map != old.show_map,
-            s.snap != old.snap,
-            s.ui_scale != old.ui_scale,
-            s.view_range != old.view_range,
-        ]) {
-            *flag |= new;
+    fn capture(d: &Island) -> Self {
+        Self {
+            en: d.en,
+            mute: d.mute,
+            settings: d.settings,
         }
     }
-    pub fn apply(&mut self, d: &mut Island) {
-        let prefs = std::mem::take(self);
-        d.en = prefs.en.unwrap_or(d.en);
-        d.mute = prefs.mute.unwrap_or(d.mute);
-        let s = &mut d.settings;
-        let v = prefs.settings;
-        let [
-            fullscreen,
-            size,
-            keys,
-            music,
-            autosave,
-            follow,
-            map,
-            snap,
-            scale,
-            range,
-        ] = prefs.changed;
-        if range {
-            s.view_range = v.view_range;
-        }
-        if scale {
-            s.ui_scale = v.ui_scale;
-        }
-        if snap {
-            s.snap = v.snap;
-        }
-        if fullscreen {
-            s.fullscreen = v.fullscreen;
-        }
-        if size {
-            s.size = v.size;
-        }
-        if keys {
-            s.keys = v.keys;
-        }
-        if music {
-            s.music = v.music;
-        }
-        if autosave {
-            s.autosave = v.autosave;
-        }
-        if follow {
-            s.follow = v.follow;
-        }
-        if map {
-            s.show_map = v.show_map;
-        }
+    fn valid(&self) -> bool {
+        let s = self.settings;
+        s.size < crate::input::SIZES.len()
+            && s.ui_scale < 3
+            && s.view_range < 3
+            && s.music <= 4
+            && s.keys.valid()
     }
+    pub fn open(dir: &Path, entries: &[save::Entry]) -> Self {
+        if let Some(p) = fs::read(dir.join(PREFS))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok())
+            .filter(Self::valid)
+        {
+            return p;
+        }
+        // 存档列表按最近写入排序。仅首次升级时从旧岛继承，不依赖用户先加载哪个岛。
+        let p = entries
+            .iter()
+            .find_map(|entry| save::load(dir, entry.id))
+            .map(|d| Self::capture(&d))
+            .unwrap_or_default();
+        if let Err(e) = p.store(dir) {
+            eprintln!("Could not initialize device settings: {e}");
+        }
+        p
+    }
+    fn store(&self, dir: &Path) -> io::Result<()> {
+        fs::create_dir_all(dir)?;
+        let temp = dir.join(".settings.tmp");
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(temp, dir.join(PREFS))
+    }
+    pub fn record(&mut self, dir: &Path, d: &Island) -> io::Result<()> {
+        let current = Self::capture(d);
+        if current == *self {
+            return Ok(());
+        }
+        // 即使磁盘写入失败，本次会话仍使用新设置，避免逐帧重复写盘和弹错。
+        *self = current;
+        self.store(dir)
+    }
+    pub fn apply(&self, d: &mut Island) {
+        d.en = self.en;
+        d.mute = self.mute;
+        d.settings = self.settings;
+    }
+}
+
+#[test]
+fn device_settings_survive_world_changes_without_sharing_progress() {
+    use crate::input::{Bind, Key};
+    let dir = std::env::temp_dir().join(format!("tide-settings-{}", getrandom::u64().unwrap()));
+    let mut first = Island {
+        id: 1,
+        name: "First".into(),
+        en: true,
+        mute: true,
+        ..Default::default()
+    };
+    first.settings.music = 1;
+    first.settings.view_range = 2;
+    first.settings.show_grid = true;
+    first.settings.keys.assign(Bind::Bag, Key::Tab);
+    save::store(&dir, &first).unwrap();
+    let mut prefs = Preferences::open(&dir, &save::list(&dir));
+    assert_eq!(prefs, Preferences::capture(&first));
+    let mut other = Island {
+        id: 2,
+        rules: crate::rules::Mode::Hardcore,
+        coins: 99,
+        ..Default::default()
+    };
+    prefs.apply(&mut other);
+    assert_eq!(
+        (other.id, other.rules, other.coins),
+        (2, crate::rules::Mode::Hardcore, 99)
+    );
+    assert_eq!(other.settings, first.settings);
+    assert!(other.en && other.mute);
+    other.settings.music = 0;
+    other.settings.autosave = false;
+    other.settings.keys.assign(Bind::Chat, Key::P);
+    prefs.record(&dir, &other).unwrap();
+    let reopened = Preferences::open(&dir, &save::list(&dir));
+    reopened.apply(&mut first);
+    assert_eq!(first.settings, other.settings);
+    assert_eq!(first.settings.keys.label(Bind::Chat), "P");
+    assert_eq!(first.settings.keys.label(Bind::Bag), "Tab");
+    assert_eq!(save::load(&dir, 1).unwrap().settings.music, 1);
+    let mut invalid = reopened;
+    invalid.settings.size = crate::input::SIZES.len();
+    invalid.store(&dir).unwrap();
+    assert_eq!(Preferences::open(&dir, &[]), Preferences::default());
+    fs::remove_dir_all(dir).unwrap();
 }

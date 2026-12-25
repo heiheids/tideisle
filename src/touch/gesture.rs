@@ -31,6 +31,7 @@ enum Action {
     Down,
     Hold,
     Right,
+    Place,
     Follow,
     Pan,
     Panning,
@@ -39,11 +40,15 @@ enum Action {
 }
 #[derive(Clone, Copy)]
 pub(super) struct Output {
-    p: Vec2,
+    pub(super) p: Vec2,
     action: Action,
     boost: bool,
 }
 impl Output {
+    pub(super) fn placement(self) -> bool {
+        matches!(self.action, Action::Place)
+    }
+
     pub(super) fn apply(self, c: &mut Controls) {
         use Action::*;
         c.pointer = self.p;
@@ -56,7 +61,7 @@ impl Output {
                 c.held = true;
             }
             Hold => c.held = true,
-            Right => {
+            Right | Place => {
                 c.right = true;
                 c.right_held = true;
             }
@@ -83,6 +88,10 @@ pub(super) struct Gesture {
     distance: f32,
 }
 impl Gesture {
+    pub(super) fn placement(&self) -> Option<Vec2> {
+        (self.area == Area::Place).then_some(self.p)
+    }
+
     pub(super) fn new(
         screen: Screen,
         id: u64,
@@ -238,7 +247,7 @@ impl Gesture {
             let action = match self.state {
                 State::Wait => match self.area {
                     Area::Sample => Action::Sample,
-                    Area::Place => Action::Right,
+                    Area::Place => Action::Place,
                     _ => Action::Tap,
                 },
                 State::Drag => Action::Hover,

@@ -57,10 +57,10 @@ pub(super) fn local_roll(id: usize, rare: bool, b: Biome) -> gear::Roll {
     }
     roll
 }
-/// 宝匣提供定向入门符文，不再额外抽装备或消耗随机序列。草地没有遗迹。
-pub(crate) fn vault_rune(b: Biome, outer: bool) -> Option<items::Stack> {
+/// 每人每轮一枚群系符石，阶数与地牢等级一致。草地没有遗迹。
+pub(crate) fn vault_rune(b: Biome, tier: u8) -> Option<items::Stack> {
     let group = Bias::local(b)?.group();
-    let grade = u8::from(outer);
+    let grade = tier.clamp(1, 3) - 1;
     Some(items::Stack {
         id: 274,
         n: 1,
@@ -73,8 +73,8 @@ pub(crate) fn vault_rune(b: Biome, outer: bool) -> Option<items::Stack> {
 }
 
 #[test]
-fn vault_runes_fit_forge_and_remain_low_tier() {
-    assert!(vault_rune(Meadow, false).is_none());
+fn vault_runes_match_dungeon_tier_and_survive_forging() {
+    assert!(vault_rune(Meadow, 1).is_none());
     for (b, first) in [
         (Dune, 11),
         (Mangrove, 31),
@@ -83,10 +83,10 @@ fn vault_runes_fit_forge_and_remain_low_tier() {
         (Snow, 36),
         (Grove, 31),
     ] {
-        for outer in [false, true] {
-            let s = vault_rune(b, outer).unwrap();
+        for tier in 1..=3 {
+            let s = vault_rune(b, tier).unwrap();
             assert!(gear::valid(s));
-            assert_eq!(s.roll.mods, [first + u8::from(outer), 0, 0]);
+            assert_eq!(s.roll.mods, [first + tier - 1, 0, 0]);
             let mut bag = [
                 items::Stack {
                     id: 230,

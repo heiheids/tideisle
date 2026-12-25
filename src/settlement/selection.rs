@@ -166,11 +166,16 @@ impl Hit {
         let r = self.bounds();
         p.x >= r.x && p.x < r.right() && p.y >= r.y && p.y < r.bottom()
     }
-    fn order(self) -> (bool, i32, bool, usize) {
+    fn order(self, cursor: Vec2) -> (bool, bool, i32, bool, usize) {
+        // 前排木屋的屋顶可完全盖住后方篝火。给火堆中心保留一个可长按的区域，
+        // 不扩大原命中框；火焰边缘仍按前后层级选取，屋门和屋身可独立操作。
+        let fire_core =
+            self.id == 10 && (cursor.x - self.p.x).abs() <= 20. && cursor.y >= self.p.y - 34.;
         // 桥面和装饰先绘制；其余实体依脚点排序，同一行篝火在建筑之后。
         let sorted =
             barrier(self.id) || self.id == OVEN || (self.id < 250 && !crate::craft::water(self.id));
         (
+            fire_core,
             sorted,
             if sorted { self.p.y as i32 } else { 0 },
             self.id == 10,
@@ -217,11 +222,42 @@ pub fn hit(w: &World, p: Vec2) -> Option<Hit> {
     sites
         .chain(fires)
         .filter(|s| s.covers(p))
-        .max_by_key(|s| s.order())
+        .max_by_key(|s| s.order(p))
 }
 pub fn pick(w: &World, p: Vec2) -> Option<usize> {
     hit(w, p).filter(|s| s.id != 10).map(|s| s.i)
 }
 pub fn pick_fire(w: &World, p: Vec2) -> Option<usize> {
     hit(w, p).filter(|s| s.id == 10).map(|s| s.i)
+}
+
+#[test]
+fn house_roof_leaves_a_target_for_the_campfire_behind_it() {
+    let mut g = crate::game::Game::default();
+    let w = &mut g.data.world;
+    let fire = vec2(0., -96.);
+    let core = fire - vec2(0., 20.);
+    let edge = core + vec2(26., 0.);
+    w.built.push(Site {
+        id: 1,
+        p: Vec2::ZERO,
+        since: 0.,
+        vertical: false,
+        chest: vec![],
+    });
+    // 先确认这些点确实命中屋顶，而不是穿过透明像素。
+    assert_eq!(pick(w, core), Some(0));
+    assert_eq!(pick(w, edge), Some(0));
+    w.fires.push(fire);
+    for p in [fire, core] {
+        assert_eq!(pick_fire(w, p), Some(0));
+        assert_eq!(pick(w, p), None);
+    }
+    for p in [edge, Vec2::ZERO] {
+        assert_eq!(pick(w, p), Some(0));
+        assert_eq!(pick_fire(w, p), None);
+    }
+    w.built.clear();
+    assert_eq!(pick_fire(w, edge), Some(0));
+    assert_eq!(pick_fire(w, fire + vec2(0., 5.)), None);
 }

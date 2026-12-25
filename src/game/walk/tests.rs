@@ -95,6 +95,75 @@ fn plan_walks_around_a_wall_and_stops_at_clicked_ground() {
 }
 
 #[test]
+fn left_click_walks_to_loot_but_does_not_steal_mining() {
+    use crate::input::Controls;
+    let mut g = Game::default();
+    g.data.world.nodes.clear();
+    g.data.wild = crate::wild::Wild::quiet();
+    g.data.bag.fill(items::Stack::default());
+    let p = g.data.player + Vec2::X * 125.;
+    let click = Controls {
+        pressed: true,
+        pointer: g.origin() + p,
+        ..Default::default()
+    };
+    g.data.loot.push(drop_at(p, 5));
+    g.update(&click, 0.01);
+    assert_eq!(items::count(&g.data.bag, 5), 0);
+    finish(&mut g);
+    assert_eq!(items::count(&g.data.bag, 5), 1);
+    assert!(g.data.loot.is_empty());
+    let q = g.data.player + Vec2::X * 48.;
+    g.data.world.nodes.push(world::Node {
+        p: q,
+        kind: 3,
+        cooldown: 0.,
+    });
+    g.data.bag[56] = items::Stack {
+        id: 31,
+        n: 1,
+        ..Default::default()
+    };
+    g.data.loot.push(drop_at(q, 6));
+    g.update(
+        &Controls {
+            pointer: g.origin() + q,
+            ..click
+        },
+        0.01,
+    );
+    assert!(g.work.is_some() && g.walk.target.is_none());
+    assert_eq!(g.data.loot.len(), 1);
+}
+
+#[test]
+fn left_click_collects_a_twig_but_does_not_walk_to_bare_ground() {
+    let mut g = Game::default();
+    g.data.wild = crate::wild::Wild::quiet();
+    g.data.bag.fill(items::Stack::default());
+    let start = g.data.player;
+    let p = start + Vec2::X * 36.;
+    g.data.world.nodes = vec![world::Node {
+        p,
+        kind: 4,
+        cooldown: 0.,
+    }];
+    for goal in [p - vec2(0., 14.), start + vec2(120., 0.)] {
+        g.update(
+            &crate::input::Controls {
+                pointer: g.origin() + goal,
+                pressed: true,
+                ..Default::default()
+            },
+            0.01,
+        );
+        assert!(g.walk.target.is_none());
+        assert_eq!(g.data.player, start);
+        assert_eq!(items::count(&g.data.bag, 5), 2);
+    }
+}
+
+#[test]
 fn clicked_drop_survives_index_change_and_does_not_take_neighbour() {
     let mut g = Game::default();
     let p = g.data.player + Vec2::X * 148.;

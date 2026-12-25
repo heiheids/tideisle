@@ -53,6 +53,14 @@ enum Blocked {
 }
 
 impl Game {
+    // 直接播种仍走房主原有的占地、距离和消耗检查。非耕地上的普通点击不消耗食物。
+    pub(crate) fn direct_seed(&self, p: Vec2) -> Option<usize> {
+        let id = self.placing().filter(|&id| settlement::crop(id))?;
+        let cell = settlement::snap(id, p);
+        let w = &self.data.world;
+        (w.farmland.contains(&cell) || crate::industry::tray::location(w, cell)).then_some(id)
+    }
+
     /// Alt+左键切换预览；点中已建围挡时就地旋转，并像传送带一样记住新方向。
     pub(super) fn rotate_barrier(&mut self, c: &Controls, p: Vec2) -> bool {
         if !c.alt || !c.pressed || c.right || !c.visible().contains(c.pointer) {
@@ -237,7 +245,7 @@ impl Game {
                 return self.warn("这格已经种过了", "Plot occupied");
             }
             if matches!(id, 4 | 13..=16 | 19..=21) && !self.data.world.farmland.contains(&p) {
-                return self.warn("先用锄头右键翻耕泥土", "Till soil with a hoe first");
+                return self.warn("先在工作台做石锄，用锄头翻耕泥土", "Craft a stone hoe at a bench and till soil first");
             }
             self.warn("位置无效，请选择空地", "Choose a clear spot");
             return;

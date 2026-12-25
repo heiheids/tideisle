@@ -1,6 +1,7 @@
 //! HUD 不复制背包状态；底栏永远映射 56..64。
 use crate::{climate, game::Game, items, ui, ui::Ui};
 use macroquad::prelude::*;
+mod guidance;
 pub fn button(i: usize) -> Rect {
     let b = crate::viewport::bounds();
     Rect::new(966. + 100. * i as f32 - b.x, 16. + b.y, 94., 42.)
@@ -91,27 +92,22 @@ fn skill_hint(d: &crate::save::Island, u: &Ui, id: usize, top: f32) {
 }
 
 pub fn draw(g: &Game, u: &Ui, world_cursor: Vec2) {
-    draw_session(g, u, world_cursor, false);
+    draw_session(g, u, world_cursor, false, false);
 }
-pub fn draw_session(g: &Game, u: &Ui, world_cursor: Vec2, online: bool) {
+pub fn draw_session(g: &Game, u: &Ui, world_cursor: Vec2, online: bool, placing: bool) {
     let d = &g.data;
-    let top = crate::viewport::bounds().y;
+    let view = crate::viewport::bounds();
+    let top = view.y;
     crate::viewport::at_corner(|| crate::food::draw(d, u));
-    let low = d.stats.hunger < 20. || d.stats.thirst < 20.;
+    let low = d.stats.hunger <= 20. || d.stats.thirst <= 20.;
     if low {
         let pulse = (get_time() as f32 * 2.2).sin().abs() * 0.16 + 0.06;
         let edge = Color::new(0.9, 0.03, 0.03, pulse);
-        draw_rectangle(0., 0., screen_width(), 12., edge);
-        draw_rectangle(0., screen_height() - 12., screen_width(), 12., edge);
-        draw_rectangle(0., 0., 12., screen_height(), edge);
-        draw_rectangle(screen_width() - 12., 0., 12., screen_height(), edge);
-        u.text(
-            u.tr("饱食度或饮水低于20%", "Hunger or thirst below 20%"),
-            vec2(18., 28. + top),
-            15,
-            0xff765e,
-            260.,
-        );
+        // 红边与状态栏共用界面坐标；原因显示在饱食和水分条下方。
+        draw_rectangle(view.x, top, view.w, 12., edge);
+        draw_rectangle(view.x, view.bottom() - 12., view.w, 12., edge);
+        draw_rectangle(view.x, top, 12., view.h, edge);
+        draw_rectangle(view.right() - 12., top, 12., view.h, edge);
     }
     d.bonds.draw(d, u);
     crate::wild::bar(d, u);
@@ -126,7 +122,15 @@ pub fn draw_session(g: &Game, u: &Ui, world_cursor: Vec2, online: bool) {
     );
     u.boxy(crate::lan::tab(), ui::INK);
     u.text(
-        &format!("{} · {}", d.name, d.rules.name(d.en)),
+        &format!(
+            "{} · {}",
+            d.name,
+            if d.challenge {
+                u.tr("挑战", "Challenge")
+            } else {
+                d.rules.name(d.en)
+            }
+        ),
         vec2(645., 37. + top),
         18,
         ui::GOLD,
@@ -228,6 +232,16 @@ pub fn draw_session(g: &Game, u: &Ui, world_cursor: Vec2, online: bool) {
                 tip = Some((s, r))
             }
         }
+    }
+    // 触屏松手后光标仍停在快捷栏；有操作提示时别让物品名一直挡住它。
+    if (tip.is_none() || ui::touch_hints())
+        && let Some(text) = guidance::text(g, world_cursor - g.origin(), ui::touch_hints(), placing)
+    {
+        let w = (measure_text(text, Some(u.font), 17, 1.).width + 32.).min(528.);
+        let r = Rect::new(640. - w * 0.5, 574. - top, w, 32.);
+        u.boxy(r, ui::INK);
+        u.text(text, r.center(), 17, ui::MINT, w - 20.);
+        tip = None;
     }
     let s = if let Some((s, r)) = tip {
         if crate::gear::unique(s.id) {

@@ -223,9 +223,10 @@ mod tests {
             },
             i,
             CHEF,
-            status
+            status,
+            &mut None
         ));
-        *status & 255
+        *status & shop::RESULT_MASK
     }
     #[test]
     fn cookbook_is_private_and_spends_once_even_with_a_full_bag() {
@@ -237,7 +238,7 @@ mod tests {
         d.player = resident(&d, i, CHEF);
         d.bag.fill(items::Stack {
             id: 0,
-            n: 100,
+            n: items::STACK_LIMIT,
             ..Default::default()
         });
         let bag = d.bag.clone();
@@ -252,7 +253,7 @@ mod tests {
             if j > 0 && j % PER == 0 {
                 assert_eq!(click(&mut d, i, &mut status, NEXT), 0);
             }
-            assert_eq!(status >> 8, j / PER);
+            assert_eq!(status >> shop::PAGE_BITS, j / PER);
             let (id, fee) = offer(&d, i, CHEF, j).unwrap();
             assert_eq!(id, r.out);
             assert!(!learned(&d, id));

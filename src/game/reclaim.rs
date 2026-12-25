@@ -11,6 +11,25 @@ fn center(w: &world::World, cursor: Vec2, large: bool) -> Vec2 {
     }
 }
 
+// 岸线可能只穿过格子一角。仅小格允许以实际点中的天然干沙代替水中的格心；
+// 在填海层叠加前计算，避免把压实外沿、退潮露出的海床或旧坑当成沙源。
+fn cut_land(w: &world::World, p: Vec2, cursor: Vec2) -> bool {
+    if w.distance(cursor) >= 0. {
+        return false;
+    }
+    if w.distance(p) < 0. {
+        return true;
+    }
+    if p != settlement::snap(4, cursor) || w.natural_distance(p) < 0. {
+        return false;
+    }
+    let shore = w.natural_distance(cursor);
+    shore < 0.
+        && crate::terrain::sandy_shore(cursor, shore)
+        && world::excavate(shore, cursor, &w.inlets) < 0.
+        && world::excavate_grid(shore, cursor, &w.digs) < 0.
+}
+
 fn yield_at(w: &world::World, p: Vec2) -> (usize, u32) {
     let sand = crate::terrain::sandy_shore(p, w.natural_distance(p));
     let n = if world::grid_half(p) == settlement::CELL {
@@ -27,6 +46,7 @@ fn clear_farm(w: &mut world::World, p: Vec2) {
 }
 
 impl Game {
+    // 预览和实际施工均先用 cut_land 校验点击点，再按完整格子检查保护范围。
     fn check_cut(&self, p: Vec2) -> Result<(), (&'static str, &'static str)> {
         let d = &self.data;
         let w = &d.world;
@@ -37,8 +57,7 @@ impl Game {
         {
             return Err(("靠近地块再挖", "Move closer to the tile"));
         }
-        // 中心必须是永久陆地，不从退潮沙滩、旧海槽或重复点击中凭空生成泥土。
-        if w.distance(p) >= 0. || w.digs.iter().any(|&q| world::grid_overlap(p, q)) {
+        if w.digs.iter().any(|&q| world::grid_overlap(p, q)) {
             return Err(("这里没有可挖的土地", "No soil here"));
         }
         let half = world::grid_half(p);
@@ -113,7 +132,7 @@ impl Game {
                 Err((zh, en)) => (false, zh, en),
             });
         }
-        if w.distance(p) >= 0. || w.distance(cursor) >= 0. {
+        if !cut_land(w, p, cursor) {
             return None;
         }
         Some(match self.check_cut(p) {
@@ -168,7 +187,10 @@ impl Game {
         u.boxy(Rect::new(mid.x - 142., mid.y - 14., 284., 28.), 0x163343);
         u.text(&crate::ui::guide_text(u.tr(zh, en)), mid, 16, rgb, 268.);
     }
-    fn cut_coast(&mut self, p: Vec2) {
+    fn cut_coast(&mut self, p: Vec2, cursor: Vec2) {
+        if !cut_land(&self.data.world, p, cursor) {
+            return self.warn("这里没有可挖的土地", "No soil here");
+        }
         if let Err((zh, en)) = self.check_cut(p) {
             return self.warn(zh, en);
         }
@@ -217,7 +239,7 @@ impl Game {
         }
         let w = &self.data.world;
         let Some(i) = w.fill_at(p) else {
-            return self.cut_coast(center(w, p, self.dig_large));
+            return self.cut_coast(center(w, p, self.dig_large), p);
         };
         let q = w.patches[i];
         if self.data.player.distance(q) > REACH {
@@ -265,6 +287,35 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shoreline_sliver_can_be_cut_once_without_mining_the_sea() {
+        let (mut g, _) = island();
+        g.data.world.nodes.clear();
+        g.data.world.built.clear();
+        g.data.world.fires.clear();
+        let p = vec2(400., 80.);
+        let sand = p - Vec2::X * 16.;
+        g.data.player = p - Vec2::X * 90.;
+        assert_eq!(settlement::snap(4, sand), p);
+        assert!(g.data.world.distance(p) > 0. && g.data.world.distance(sand) < 0.);
+        assert!(g.coast_hint(p).is_none());
+        g.remove_fill(p);
+        assert!(g.data.world.digs.is_empty());
+        g.data.online.push(p);
+        assert!(!g.coast_hint(sand).unwrap().0);
+        g.interact(sand);
+        assert!(g.data.world.digs.is_empty());
+        g.data.online.clear();
+        assert!(g.coast_hint(sand).unwrap().0);
+        let before = items::count(&g.data.bag, 2);
+        g.interact(sand);
+        assert!(g.coast_hint(sand).is_none());
+        g.remove_fill(sand);
+        assert_eq!(g.data.world.digs, vec![p]);
+        assert!(g.data.world.valid_digs());
+        assert_eq!(items::count(&g.data.bag, 2), before + 1);
+    }
+
     #[test]
     fn sandy_cuts_give_one_or_four_sand() {
         for large in [false, true] {

@@ -129,7 +129,8 @@ fn smelter_pauses_on_broken_wire_and_full_output() {
         .iter()
         .position(|r| r.out == ALLOY)
         .unwrap();
-    assert!(add(&mut m.input, 19, 1) && add(&mut m.input, 20, 1) && add(&mut m.output, 1, 400));
+    let capacity = m.output.len() as u32 * crate::items::STACK_LIMIT;
+    assert!(add(&mut m.input, 19, 1) && add(&mut m.input, 20, 1) && add(&mut m.output, 1, capacity));
     production::step(&mut d);
     assert!(d.world.factory.units[3].powered);
     assert_eq!(d.world.factory.units[3].work_ticks, 1);
@@ -203,7 +204,8 @@ fn mine_to_belt_to_smelter_runs_on_local_vein() {
 fn distillation_is_atomic_and_returns_barrel() {
     let mut d = Island::default();
     let mut s = Unit::new(STILL, vec2(20., 20.));
-    assert!(add(&mut s.input, OIL, 1) && add(&mut s.output, 1, 500));
+    let capacity = s.output.len() as u32 * crate::items::STACK_LIMIT;
+    assert!(add(&mut s.input, OIL, 1) && add(&mut s.output, 1, capacity));
     d.world.factory.units.push(s);
     for _ in 0..52 {
         production::step(&mut d);
@@ -225,7 +227,7 @@ fn sparse_container_round_trip_and_slot_checks() {
     let mut c = Unit::new(CONTAINER, vec2(20., 20.));
     c.input[199] = Stack {
         id: 18,
-        n: 100,
+        n: 500,
         ..Default::default()
     };
     let bytes = serde_json::to_vec(&c).unwrap();
@@ -236,7 +238,7 @@ fn sparse_container_round_trip_and_slot_checks() {
         .push(serde_json::from_slice(&bytes).unwrap());
     assert!(valid(&d.world));
     assert_eq!(d.world.factory.units[0].input, c.input);
-    d.world.factory.units[0].input[199].n = 101;
+    d.world.factory.units[0].input[199].n = 501;
     assert!(!valid(&d.world));
     d.world.factory.units[0] = c.clone();
     d.world.factory.units.push(c);

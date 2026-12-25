@@ -40,6 +40,14 @@ impl Mode {
 }
 
 impl crate::save::Island {
+    pub fn toggle_challenge(&mut self) -> bool {
+        if self.spirit || self.seat != 0 || self.rules.peaceful() {
+            return false;
+        }
+        self.challenge = !self.challenge;
+        self.wild.set_challenge(self.challenge);
+        true
+    }
     pub fn can_switch_rules(&self) -> bool {
         self.seat == 0
             && !self.spirit
@@ -53,6 +61,9 @@ impl crate::save::Island {
         }
         self.creative_origin = true;
         if !self.rules.creative() {
+            if self.challenge {
+                self.toggle_challenge();
+            }
             self.rules = Mode::Creative;
             return true;
         }

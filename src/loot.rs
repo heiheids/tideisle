@@ -177,7 +177,9 @@ pub(crate) fn trophy(
         None => roll(kind, level, rank, biome),
     };
     let swarm = rank == 0 && (13..=21).contains(&kind);
+    let double = d.challenge && crate::wild::hostile(kind);
     distribute(d, !swarm && (rank > 0 || level >= 7), |loot, luck| {
+        let start = loot.len();
         let item = special.map_or_else(draw, |id| items::Stack {
             id,
             n: 1,
@@ -210,6 +212,11 @@ pub(crate) fn trophy(
                 },
                 now,
             ));
+        }
+        // 按席位复制本次已抽中的结果，不重抽稀有度、词条或额外掉落。
+        // 单个掉落仍是 1 件，符合装备与地面物品的存档约束。
+        if double {
+            loot.extend_from_within(start..);
         }
         item.id
     })
@@ -252,7 +259,7 @@ fn full_bag_skips_gear_and_keeps_original_roll() {
         n,
         ..Default::default()
     };
-    d.bag = vec![stack(1, 97)];
+    d.bag = vec![stack(1, items::STACK_LIMIT - 3)];
     let mut sword = stack(238, 1);
     sword.roll.grade = 3;
     d.loot = vec![
@@ -260,7 +267,7 @@ fn full_bag_skips_gear_and_keeps_original_roll() {
         Drop::new(d.player + Vec2::X * 50., stack(1, 3), d.time),
     ];
     assert_eq!(pickup(&mut d).unwrap().n, 3);
-    assert_eq!(d.bag[0].n, 100);
+    assert_eq!(d.bag[0].n, items::STACK_LIMIT);
     assert_eq!(focus(&d), Some((0, false)));
     assert!(pickup(&mut d).is_none());
     d.bag.push(Default::default());

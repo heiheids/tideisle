@@ -11,6 +11,7 @@ pub extern "C" fn quad_main() {
     std::env::set_current_dir(std::env::var_os("HOME").expect("filesDir")).expect("Android cwd");
     main();
 }
+mod achievements;
 mod biome;
 mod catalog;
 mod chat;
@@ -23,6 +24,7 @@ mod feed;
 mod fishing;
 mod food;
 mod game;
+mod gamepad;
 mod gear;
 mod handbook;
 mod horizon;
@@ -242,7 +244,13 @@ async fn main() {
     let mut menu = true;
     let mut home = !preview || title_demo;
     let mut title = title::Title::default();
-    let mut preferences = title::Preferences::default();
+    let mut preferences = if preview || storage_error {
+        title::Preferences::default()
+    } else {
+        title::Preferences::open(&dir, &entries)
+    };
+    preferences.apply(&mut g.data);
+    display(g.data.settings, Default::default());
     let mut l = lobby::Lobby::new();
     let mut elapsed = 0.;
     let mut heard_break = None;
@@ -289,6 +297,7 @@ async fn main() {
     let mut sealed = false;
     let mut network = lan::Lan::default();
     let mut chat = chat::Chat::default();
+    let mut pad = gamepad::Pad::default();
     #[cfg(target_os = "android")]
     let mut phone = mobile::Input::new();
     let mut seen = 0;
@@ -314,7 +323,7 @@ async fn main() {
             && g.mode.is_none()
             && !rest::active(&g.data);
         let typing = chat.open();
-        if !preview && let Some(text) = chat.input(playing) {
+        if !preview && let Some(text) = chat.input(playing, &g.data.settings.keys) {
             network.say(&mut g, text);
         }
         let mut c = if preview || typing || chat.open() {
@@ -351,6 +360,7 @@ async fn main() {
         }
         #[cfg(target_os = "android")]
         {
+            phone.pad.prepare_hand(g.hand());
             phone.read(&mut c, current_screen!(), &view);
             // 虚拟攻击键给出的是世界方向，先映射回 UI，避免中心与脚底的高度差造成偏转。
             if (c.normal || c.heavy) && !c.pressed && !c.right && !c.middle_pressed {
@@ -360,6 +370,7 @@ async fn main() {
                 network.say(&mut g, text);
             }
         }
+        pad.update(&mut c, playing, !preview && !typing && !chat.open(), dt);
         c.snap = g.data.settings.snap;
         // 访客使用自己的跟随偏好，不用房主的设置覆盖。
         c.no_follow = !g.data.settings.follow;
@@ -368,9 +379,8 @@ async fn main() {
         let mut create = None;
         let mut setup = false;
         let old = g.data.settings;
-        let language = g.data.en;
-        let mute = g.data.mute;
         let old_id = g.data.id;
+        let badges_before = g.data.achievements;
         let visiting = network.visiting();
         let mut reset_session = false;
         let mut host_started = None;
@@ -1330,6 +1340,7 @@ async fn main() {
                             seed: Some(seed),
                             title: hub.title().to_owned(),
                             rules: hub.mode,
+                            challenge: hub.challenge && !hub.mode.peaceful(),
                             creative_origin: hub.mode.creative(),
                             profile: front.current().map_or(0, |h| h.id),
                             character: l.character,
@@ -1349,12 +1360,17 @@ async fn main() {
                         if !preview {
                             front.remember(id);
                         }
-                        preferences = Default::default();
                         menu = false;
                         hub = Default::default();
                         g.cue = Some(Cue::Start);
                     } else {
                         hub.error = true;
+                    }
+                }
+                Action::Challenge => {
+                    if !network.visiting() && g.data.toggle_challenge() {
+                        hub.error = !persist(&mut g, &dir, false);
+                        g.cue = Some(if hub.error { Cue::Fail } else { Cue::Tap });
                     }
                 }
                 Action::CopySeed => {
@@ -1479,6 +1495,7 @@ async fn main() {
                             match network.join(&mut g, &addr, pw, p) {
                                 Err(msg) => front.net.error = msg,
                                 Ok(()) => {
+                                    preferences.apply(&mut g.data);
                                     front.from_title = home;
                                     home = false;
                                     menu = false;
@@ -1953,14 +1970,20 @@ async fn main() {
         }
         if !menu && !home && !g.data.spirit && !network.visiting() {
             g.data.explored.reveal(g.data.player);
+            if !preview {
+                achievements::check(&mut g.data);
+            }
+        }
+        if !preview && !home && !menu && old_id == g.data.id && !reset_session {
+            achievements::notify(g.data.achievements & !badges_before, g.data.en, &mut chat);
         }
         g.feed.show(&mut seen, &mut chat);
         if g.dirty {
             sea = terrain::Sea::bake(&g.data.world);
             g.dirty = false;
         }
-        if home && !preview && old_id == 0 {
-            preferences.record(&g.data, old, language, mute);
+        if !preview && !storage_error && preferences.record(&dir, &g.data).is_err() {
+            chat.system(if g.data.en { "Could not save device settings" } else { "设备设置未保存，检查存档目录权限" });
         }
         display(g.data.settings, old);
         if quit {
@@ -2060,7 +2083,10 @@ async fn main() {
                 cursor: view.convert(u.cursor, &world_view),
                 ..u
             };
-            let tip = art.paint(&g, &sea, menu, t, &world_ui);
+            let preview_placement = playing && !typing && c.alt;
+            #[cfg(target_os = "android")]
+            let preview_placement = preview_placement && (phone.pad.previewing() || pad.aiming());
+            let tip = art.paint_with_placement(&g, &sea, menu, t, &world_ui, preview_placement);
             // 右键点击或按住时，在鼠标世界落点显示短促脉冲光环，帮助确认行走/跟随位置。
             if !menu {
                 art.pointer_ring(world_ui.cursor, t, c.right, c.right_held);
@@ -2136,8 +2162,9 @@ async fn main() {
                 &u,
                 view.convert(u.cursor, &world_view),
                 network.active(),
+                c.alt,
             );
-            chat.draw(&u, c.alt && g.placing().is_some());
+            chat.draw(&u, c.alt && g.placing().is_some(), &g.data.settings.keys);
             network.badge(&u);
             if g.data.settings.show_map {
                 viewport::at_corner(|| atlas.mini(&g.data, &u, &art));
@@ -2151,6 +2178,7 @@ async fn main() {
         }
         #[cfg(target_os = "android")]
         phone.pad.draw(&u, current_screen!());
+        pad.draw();
         if pose_demo {
             render::pose::preview(&art, &u);
         }

@@ -66,6 +66,9 @@ impl Default for Settings {
 
 #[derive(Serialize, Deserialize)]
 pub struct Island {
+    #[serde(default)] pub challenge: bool,
+    #[serde(default)] pub achievements: u16,
+    #[serde(default)] pub bearing_failures: u8,
     /// 只表示角色身份。物资、技能和探索数据仍随各岛保存。
     #[serde(default)] pub profile:u64,
     /// 炉膛、睡眠和时钟均属于世界，换角色时绝不能与个人背包一起交换。
@@ -163,6 +166,9 @@ impl Default for Island {
     fn default() -> Self {
         Self {
             version: VERSION,
+            challenge: false,
+            achievements: 0,
+            bearing_failures: 0,
             kitchens: vec![],
             rest: Default::default(),
             last_sleep: None,
@@ -216,6 +222,7 @@ impl Default for Island {
 /// 非活动角色只保存个人字段，不复制地图、箱子或世界时间。
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Hero {
+    #[serde(default)] pub bearing_failures: u8,
     #[serde(default)] pub profile:u64,
     #[serde(default)]
     pub last_sleep: Option<Vec2>,
@@ -269,6 +276,7 @@ impl Default for Hero {
     fn default() -> Self {
         Self {
             present: false,
+            bearing_failures: 0,
             last_sleep: None,
             loot: vec![],
             springs: 0,
@@ -351,6 +359,7 @@ impl Island {
             self.title.clone_from(&self.name);
         }
         swap(&mut self.profile,&mut h.profile);
+        swap(&mut self.bearing_failures, &mut h.bearing_failures);
         swap(&mut self.name, &mut h.name);
         swap(&mut self.character, &mut h.character);
         swap(&mut self.player, &mut h.player);
@@ -576,10 +585,12 @@ pub(crate) fn valid(d: &Island) -> bool {
         bag.iter().all(|s| {
             s.id < items::LIMIT
                 && crate::gear::valid(*s)
-                && s.n <= if items::tier(s.id) > 0 { 1 } else { 100 }
+                && s.n <= items::stack_limit(s.id)
         })
     };
     d.version == VERSION
+        && d.bearing_failures <= 4
+        && d.others.iter().all(|h| h.bearing_failures <= 4)
         && crate::lighting::valid(&d.world)
         && d.id != 0
         && d.settings.size < SIZES.len()
@@ -732,6 +743,7 @@ fn snapshot_at(root:&Path,id:u64)->Option<(Island,PathBuf)>{
 pub fn load(dir: &Path, id: u64) -> Option<Island> {
     snapshot(dir, id).map(|(mut d, _)| {
         crate::dungeon::spread::upgrade(&mut d);
+        d.wild.set_challenge(d.challenge);
         d.world.seed_stones(d.seed.unwrap_or(d.id), &d.water);
         d
     })

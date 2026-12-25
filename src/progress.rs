@@ -49,6 +49,9 @@ impl Record {
 }
 /// 当前角色始终在 Island 顶层。访客行动时，被交换进对应在线槽的房主也可以参与。
 pub fn victory(d: &mut Island, kind: usize, level: u8, rank: u8, p: Vec2) -> String {
+    if rank == 2 {
+        crate::achievements::boss(d);
+    }
     for h in &mut d.others {
         if h.present && h.player.distance(p) <= 520. && h.stats.hp > 0. {
             h.record.credit(kind, level, rank);

@@ -3,11 +3,22 @@ use super::{Beast, Wild};
 use crate::ruins::{Interior, region};
 use macroquad::prelude::*;
 
+const RESET_AFTER: f32 = 600.;
+
+impl Wild {
+    /// 地图与石门只读访问记录；必须在重新进门时才实际重置。
+    pub(crate) fn reset_remaining(&self, id: usize, now: f32) -> Option<u32> {
+        self.visits.iter().find(|v| v.0 == id).map(|&(_, last)| {
+            (RESET_AFTER - (now - last)).clamp(0., RESET_AFTER).ceil() as u32
+        })
+    }
+}
+
 /// 进门当帧就决定轮次，避免客户端先收到旧地图一帧。后续队员只更新同一条访问记录。
 pub(crate) fn visit(d: &mut crate::save::Island) {
     let Some(id) = region(d.player) else { return };
     if let Some((_, last)) = d.wild.visits.iter_mut().find(|v| v.0 == id) {
-        let reset = d.time - *last >= 600.;
+        let reset = d.time - *last >= RESET_AFTER;
         *last = d.time;
         if !reset {
             return;
@@ -29,7 +40,7 @@ pub(crate) fn visit(d: &mut crate::save::Island) {
         d.wild.visits.push((id, d.time));
     }
     if let Some(room) = crate::ruins::at(&d.world, d.player) {
-        d.wild.populate(&room, d.time, d.seat);
+        d.wild.populate(&room, d.time, d.seat, d.challenge);
     }
 }
 impl Wild {
@@ -73,10 +84,11 @@ impl Wild {
             .iter()
             .any(|a| a.rank == 0 && a.follow.and_then(|f| f.burst(now)).is_some())
     }
-    pub(super) fn populate(&mut self, room: &Interior, now: f32, seat: usize) {
+    pub(super) fn populate(&mut self, room: &Interior, now: f32, seat: usize, challenge: bool) {
         let start = self.animals.len();
         for g in &room.plan.guards {
             let mut a = Beast {
+                challenge,
                 chief: super::chief::Chief::in_room(g.rank, now, room.tier()),
                 strain: None,
                 kind: g.kind,

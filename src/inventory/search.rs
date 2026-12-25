@@ -76,6 +76,7 @@ impl Search {
             pressed: c.pressed,
             held: c.held,
             right: c.right,
+            shift: c.shift && (c.pressed || c.right),
             wheel: c.wheel,
             ..Default::default()
         };

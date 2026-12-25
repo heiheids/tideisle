@@ -167,7 +167,7 @@ pub fn draw(d: &Island, o: Vec2, u: &Ui, lights: &mut Vec<(Vec2, f32)>) {
         }
         for (n, &p) in houses.iter().enumerate() {
             let job = job(n);
-            lights.push((p, 105.));
+            lights.push((p, 105. * crate::lighting::RANGE_GAIN));
             draw_ellipse(
                 p.x + o.x,
                 p.y + o.y,

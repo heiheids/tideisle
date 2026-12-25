@@ -177,6 +177,9 @@ fn details(s: Stack, d: &Island) -> Details {
         if d.rules.creative() {
             stats.push(text("创造模式 · 命中即击杀", "Creative · one-hit kills").into());
         }
+        if !preview {
+            stats.push(text("村庄铁匠 → 装备拆解", "Village smith → Salvage").into());
+        }
         match s.id {
             360 => text(
                 "大刀横斩，半圆内最多击中五名敌人。",
@@ -420,7 +423,7 @@ mod tests {
             .chain((0..ROWS).map(row))
             .chain((0..8).map(crate::hud::cell))
         {
-            for height in [142., 166., 190., 214., 238., 262., 334., 358.] {
+            for height in [142., 166., 190., 214., 238., 262., 334., 358., 382.] {
                 let tip = bounds(cell, height);
                 assert!(
                     tip.x >= GAP
@@ -443,7 +446,7 @@ mod tests {
             for x in [frame.x - 40., frame.x, frame.center().x, frame.right() - 1.] {
                 for y in [frame.y - 40., frame.center().y, frame.bottom() - 1.] {
                     let cell = Rect::new(x, y, 42., 42.);
-                    let tip = drop_bounds(cell, 358., frame);
+                    let tip = drop_bounds(cell, 382., frame);
                     assert!(tip.left() >= frame.left() + GAP && tip.right() <= frame.right() - GAP);
                     assert!(tip.top() >= frame.top() + GAP && tip.bottom() <= frame.bottom() - GAP);
                     assert!(!tip.overlaps(&cell));
@@ -565,6 +568,7 @@ mod tests {
                 assert_eq!(card.skill[2].0, skill.effects(en));
                 assert!(card.skill[3].0.contains(&format!("{cd:.2} s")));
                 assert!(card.skill[3].0.contains("2.3 s"));
+                assert!(card.stats.last().unwrap().contains(tr(en, "村庄铁匠 → 装备拆解", "Village smith → Salvage")));
                 assert!(card.height() <= 358.);
                 let preview = details(
                     Stack {

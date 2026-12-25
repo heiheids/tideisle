@@ -151,7 +151,8 @@ mod tests {
                 },
                 i,
                 n,
-                &mut status
+                &mut status,
+                &mut None
             ));
             status
         };

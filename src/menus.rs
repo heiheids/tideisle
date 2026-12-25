@@ -18,10 +18,10 @@ pub enum Action {
 }
 fn key_rect(i: usize) -> Rect {
     Rect::new(
-        158. + 325. * (i / 8) as f32,
-        130. + 55. * (i % 8) as f32,
+        158. + 325. * (i / 9) as f32,
+        124. + 51. * (i % 9) as f32,
         313.,
-        54.,
+        50.,
     )
 }
 fn size_rect(i: usize) -> Rect {
@@ -34,6 +34,33 @@ fn size_rect(i: usize) -> Rect {
 }
 const DONE: Rect = Rect::new(838., 596., 246., 49.);
 const EXTRA: Rect = Rect::new(196., 596., 246., 49.);
+#[test]
+fn chat_key_is_reachable_and_can_swap_with_bag() {
+    for (i, action) in ACTIONS.into_iter().enumerate() {
+        let r = key_rect(action as usize);
+        assert!(r.right() < 1160. && r.bottom() < DONE.top());
+        assert!((0..i).all(|j| !key_rect(j).overlaps(&r)));
+    }
+    let mut d = Island::default();
+    let mut menu = Overlay::Keys(None);
+    let click = |r: Rect| Controls {
+        pointer: r.center(),
+        pressed: true,
+        ..Default::default()
+    };
+    menu.update(&mut d, &click(key_rect(Bind::Chat as usize)));
+    menu.update(
+        &mut d,
+        &Controls {
+            raw: Some(KeyCode::E),
+            ..Default::default()
+        },
+    );
+    assert_eq!(d.settings.keys.label(Bind::Bag), "Tab");
+    assert_eq!(d.settings.keys.label(Bind::Chat), "E");
+    menu.update(&mut d, &click(EXTRA));
+    assert_eq!(d.settings.keys, Default::default());
+}
 impl Overlay {
     pub fn update(&mut self, d: &mut Island, c: &Controls) -> Action {
         use Action::*;
@@ -109,7 +136,7 @@ impl Overlay {
                 ),
             ),
             Self::Keys(slot) => {
-                let names = if d.en {
+                let names: [&str; ACTIONS.len()] = if d.en {
                     [
                         "Up",
                         "Left",
@@ -135,6 +162,7 @@ impl Overlay {
                         "Tide Step",
                         "Pulse",
                         "Heavy attack",
+                        "Chat",
                     ]
                 } else {
                     [
@@ -162,6 +190,7 @@ impl Overlay {
                         "潮步",
                         "震潮",
                         "重击",
+                        "聊天",
                     ]
                 };
                 for (i, a) in ACTIONS.into_iter().enumerate() {
@@ -170,7 +199,7 @@ impl Overlay {
                     u.text(names[i], r.center() - vec2(65., 0.), 18, PAPER, 154.);
                     let on = Some(a) == *slot;
                     u.button(
-                        Rect::new(r.x + 174., r.y + 6., 132., 42.),
+                        Rect::new(r.x + 174., r.y + 4., 132., 42.),
                         if on { "..." } else { d.settings.keys.label(a) },
                         on,
                     );

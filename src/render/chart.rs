@@ -30,7 +30,9 @@ impl Art {
         for s in &d.world.built {
             if !show(s.p) || s.id == crate::settlement::VACANT || crate::craft::water(s.id) { continue; }
             let p = to(s.p);
-            if crate::settlement::floor(s.id) || crate::settlement::barrier(s.id) { crate::settlement::draw(s, p, _ui); }
+            // 地板是地形，按投影后的实际占地绘制，不能套用图标的最小缩放。
+            if crate::settlement::floor(s.id) { crate::settlement::draw_floor_scaled(s.id, p, _ui, WHITE, scale); }
+            else if crate::settlement::barrier(s.id) { crate::settlement::draw(s, p, _ui); }
             else { sprite(&self.icons, crate::ui::source(s.id), p, vec2(48., 48.) * detail); }
         }
         for tree in &d.world.orchard { if show(tree.p) { let p=to(tree.p); sprite(&self.canopy, Rect::new(96. * biome_col(Biome::Grove) as f32, 112., 96., 112.), p, vec2(58.,68.)*detail); } }

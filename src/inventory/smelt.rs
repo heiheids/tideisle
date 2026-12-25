@@ -113,12 +113,27 @@ pub(super) fn draw(inv: &Inventory, d: &Island, k: usize, u: &Ui) {
     let b = d.world.smelts.get(&k);
     u.boxy(rect(706., 97., 520., 510.), 0x123745);
     for (x, y, name) in [
-        (862., 135., u.tr("原料", "Inputs")),
-        (1136., 135., u.tr("燃料 · 煤", "Fuel · Coal")),
+        (862., 119., u.tr("原料", "Inputs")),
+        (1136., 119., u.tr("燃料 · 煤炭", "Fuel · Coal")),
         (968., 372., u.tr("熔炼成品", "Output")),
     ] {
         u.text(name, vec2(x, y), 21, GOLD, 168.);
     }
+    // 常驻在对应投料格上方，触控时无需悬停，也不占用底部的操作反馈。
+    u.text(
+        u.tr("锡矿要和铜锭一起放", "Add tin ore with a copper bar"),
+        vec2(862., 145.),
+        16,
+        MINT,
+        276.,
+    );
+    u.text(
+        u.tr("不能用木炭", "No charcoal"),
+        vec2(1136., 145.),
+        16,
+        MINT,
+        162.,
+    );
     for i in 0..13 {
         inv.cell(d, Cell::Furnace(k, i), u);
     }

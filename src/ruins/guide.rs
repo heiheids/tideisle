@@ -57,7 +57,7 @@ impl Interior {
         let q = project(boss);
         draw_poly(q.x, q.y, 3, 13., -90., Color::from_hex(0xff8899));
         let (spent, opened) = self.used_facilities(d);
-        let vault = crate::loot::vault_rune(self.isle.biome, self.tier() >= 2)
+        let vault = crate::loot::vault_rune(self.isle.biome, self.tier())
             .map(|r| {
                 format!(
                     "{} · {}",

@@ -42,20 +42,24 @@ type Tip = (
 fn touch_tip(tab: usize, row: usize, creative: bool) -> Option<(&'static str, &'static str)> {
     Some(match (tab, row) {
         (1, 0) => (
-            "长按树木摇树，每隔半秒摇一次，三次得一根树枝。用四根做工作台，选中后开「更多 → 放置」点地摆放。",
-            "Hold a tree three times, 0.5 s apart, for a twig. Craft a bench with four, select More → Place and tap land.",
+            "长按树三次得一根树枝。四根做工作台，底栏选中，开「更多 → 放置」点空地。关放置后长按使用。",
+            "Hold a tree 3 times per twig. Craft a bench with 4. Select it, use More → Place, tap land. Turn Place off; hold to use.",
+        ),
+        (1, 1) => (
+            "采野草得作物或种子。砍树后底栏选树苗，开「更多 → 放置」点空地补种，每小格一棵。",
+            "Grass drops crops or seeds. Select a sapling, enable More → Place and tap clear land. Plant one per cell.",
         ),
         (2, 0) => (
-            "在西北湖或蓄满的集水坑装水。空水壶对水面右键装满，饮水要把鼠标放到角色身上再右键。持铲点按内陆空地挖坑，两天后蓄满。",
-            "Fill an empty canteen at the NW lake or a full basin. To drink, place the cursor on the character and right-click. Basins fill in two days.",
+            "工作台用 1 铜锭做水壶。持壶靠近西北湖或蓄满的坑，长按淡水装满，点「进食」喝水。每壶 5 次。",
+            "Bench: 1 copper bar makes a canteen. Equip it, hold nearby fresh water to refill, then tap Eat to drink. 5 uses.",
         ),
         (2, 1) => (
-            "底栏选食物后，把鼠标放到角色身上右键进食。也可以按住对应快捷栏按键直接使用。饥饿或口渴低于 30% 时误点会提示正确位置。",
-            "Place the cursor on the character and right-click to eat or drink. Hotbar keys can use the selected food directly. Below 30%, misplaced clicks show a position hint.",
+            "红边提醒饱食或水分过低，归零会死亡。底栏选食物或有水的壶，点「进食」。浆果也能补水。",
+            "Red edges warn of low food or water. Zero is fatal. Select food or a filled canteen and tap Eat. Berries hydrate too.",
         ),
         (2, 2) => (
-            "持锄长按翻土，换上作物，开启「放置」并点按耕地。每株收 2–4 份，留一份再种，不用重锄。",
-            "Hold soil with a hoe. Pick a crop, enable Place and tap tilled soil. Harvest 2–4; replant one without tilling.",
+            "工作台用 2 木材和 2 石块做石锄。持锄长按空泥地，换种子或作物，直接轻点耕地播种。",
+            "Bench: 2 wood + 2 stone make a hoe. Hold bare soil with it. Select seeds or a crop, then tap tilled soil.",
         ),
         (2, 3) => (
             "长按篝火烤单料，向厨师学复合菜，用烤箱制作。每木燃烧五分钟，六格共二十份。",
@@ -74,16 +78,16 @@ fn touch_tip(tab: usize, row: usize, creative: bool) -> Option<(&'static str, &'
             "Tap water to cast. After a bite, hold Reel and release on surges. Fish vary by water, season and daylight.",
         ),
         (4, 0) => (
-            "持铲长按挖一小格，得泥土或沙子 1 份。开启「更多 → 强化」挖大格得 4 份。选泥土或沙子，开启「放置」逐小格回填。",
-            "Hold a shovel for 1 soil or sand. More → Boost digs 4. Select soil or sand and use Place to refill one cell at a time.",
+            "持铲关「放置」。轻点内陆空地挖集水坑，两天蓄满；长按天然地面取土沙，开「强化」长按挖大格。",
+            "Shovel, Place off: tap inland for a basin (fills in 2 days). Hold to dig soil or sand. Boost digs a large tile.",
         ),
         (4, 1) => (
             "工作台用泥土或石块做填海块。沙子加泥土得两份沙土，加石块得两块沙砾。开启「放置」点按铺设。",
             "Make fill at the bench. Sand plus soil gives 2 sandy soil, sand plus stone gives 2 gravel. Enable Place and tap.",
         ),
         (4, 2) => (
-            "一块大地板可拆成四小块。避开矿点，铺好再摆设施。先清空箱子，持工具开启「强化」，靠近点按回收。",
-            "Split a floor into four. Avoid ore. Build on top. Empty chests first, enable Boost and tap with a tool to recover.",
+            "先清空箱子或熔炉。持镐靠近，关「放置」，开「更多 → 强化」轻点设施回收，再换地方放置。",
+            "Empty the chest or furnace. Equip a pick, turn Place off, enable More → Boost and tap the structure. Place it again.",
         ),
         (4, 3) => (
             "持铲长按先收地板，再收填海块。站到旁边，等所有人离开要拆的地块或桥面后再动手。",
@@ -99,22 +103,22 @@ const TIPS: [[Tip; 4]; 6] = [
             52,
             "先有工具，才有木材",
             "Tools before timber",
-            "每隔半秒右键摇树，三次得一根树枝。集齐四根随身做工作台，选中后 Alt＋右键放下。",
-            "Right-click a tree three times, half a second apart, for a twig. Four twigs make a bench.",
+            "每隔半秒右键摇树，三次得一根树枝。按 E 用四根做工作台，底栏选中后 Alt＋右键放置，松开 Alt 右键使用。",
+            "Right-click a tree 3 times per twig. E: craft a bench with 4. Select it, Alt+RMB to place, release Alt and RMB to use.",
         ),
         (
-            25,
-            "采野草，留作物",
-            "Gather wild grass",
-            "野草会掉落可播种的作物或番茄、西瓜、南瓜种子。瓜果用种子播种，收获会返种。3 份草能搓绳。",
-            "Grass drops crops or tomato, watermelon and pumpkin seeds. Sow seeds and harvest more. Three grass make rope.",
+            8,
+            "采草与补种树苗",
+            "Grass and saplings",
+            "采野草得作物或种子。砍树后底栏选树苗，Alt＋右键点空地补种，每小格一棵。",
+            "Grass drops crops or seeds. After chopping a tree, select a sapling and Alt+RMB on clear land. One per cell.",
         ),
         (
             30,
-            "认清材料",
-            "Know your materials",
-            "在工作台用树枝和小石子做石工具。砍树后补种树苗，每小格一棵，每大格最多四棵。",
-            "Craft stone tools from twigs and pebbles at a bench. Replant one tree per small cell, four per tile.",
+            "制作工具与拆解武器",
+            "Tools and salvage",
+            "工作台用树枝和小石子做石工具。旧武器放背包，找铁匠选「重铸 / 装备拆解」，拆解不返符文。",
+            "Bench: twigs and pebbles make tools. Bag old weapons, then visit the smith → Reforge / Salvage. Runes are lost.",
         ),
         (
             60,
@@ -126,25 +130,25 @@ const TIPS: [[Tip; 4]; 6] = [
     ],
     [
         (
-            32,
-            "记住淡水的位置",
-            "Find freshwater",
-            "西北湖边右键喝水。用铲子在内陆空地左键挖集水坑，两天后蓄满。沿坑边接挖可连成河。",
-            "Right-click the NW lake to drink. Left-click inland with a shovel to dig basins. They fill in two days.",
+            items::CANTEEN,
+            "先装水，再喝水",
+            "Fill first, then drink",
+            "工作台用 1 铜锭做水壶。持壶靠近西北湖或蓄满的坑，右键水面装满，按 G 喝水。每壶 5 次。",
+            "Bench: 1 copper bar makes a canteen. Equip it, right-click nearby fresh water to refill, then press G to drink. 5 uses.",
         ),
         (
             75,
             "先解决温饱",
             "Stay nourished",
-            "选中食物，把鼠标放到角色身上再按住右键进食，松开取消。快捷栏按键可以直接使用。Alt＋右键种植。饥饿或口渴任一见底会立刻死亡。",
-            "Put the cursor on the character and hold right-click to eat. Release to cancel. Hotbar keys can use food directly. Alt+RMB plants. If hunger or thirst reaches zero, you die immediately.",
+            "红边提醒饱食或水分过低，归零会死亡。选食物或有水的壶，按 G 或对角色按住右键。浆果也能补水。",
+            "Red edges: low food or water. Zero is fatal. Select food or a filled canteen; press G or hold RMB on yourself.",
         ),
         (
             384,
             "石、铜、铁、合金锄：1/3/5/9 格",
             "Stone/Cu/Fe/alloy hoes: 1/3/5/9 cells",
-            "持锄右键翻泥土，换上作物按 Alt＋右键种在耕地。每株收 2–4 份，留一份再种，不用重锄。",
-            "Right-click soil with a hoe. Hold a crop and Alt+RMB to plant. Harvest 2–4. Replant one without tilling.",
+            "工作台用 2 木材和 2 石块做石锄。持锄右键翻空泥地，换种子或作物，左键点耕地播种。",
+            "Bench: 2 wood + 2 stone make a hoe. Right-click bare soil with it. Select seeds or a crop and left-click to plant.",
         ),
         (
             62,
@@ -164,10 +168,10 @@ const TIPS: [[Tip; 4]; 6] = [
         ),
         (
             59,
-            "寻找下一种金属",
-            "New metals",
-            "煤与铜、铁矿能在熔炉炼锭。铁镐能采锡和贵金属，合金镐能采钛与水晶。",
-            "Smelt copper and iron with coal. Iron picks unlock tin and precious metals. Alloy unlocks titanium and crystal.",
+            "熔炉燃料与配料",
+            "Fuel and metals",
+            "熔炉燃料格放煤，不收木炭。原料格铜矿炼铜锭；铜锭加锡矿炼青铜锭，铁锭加青铜锭炼合金。",
+            "Fuel: coal, not charcoal. Inputs: copper ore → copper bar; copper bar + tin ore → bronze; iron + bronze bars → alloy.",
         ),
         (
             33,
@@ -186,11 +190,11 @@ const TIPS: [[Tip; 4]; 6] = [
     ],
     [
         (
-            285,
-            "挖小坑与大坑",
-            "Small and large pits",
-            "持铲右键挖一小格，得泥土或沙子 1 份；Shift＋右键挖大格得 4 份。选泥土或沙子，Alt＋右键逐小格回填。",
-            "Shovel RMB: 1 soil or sand. Shift+RMB: 4. Select soil or sand and Alt+RMB to refill one cell at a time.",
+            32,
+            "集水坑与开挖地面",
+            "Basins vs. digging",
+            "持铲左键点内陆空地挖集水坑，两天蓄满。右键挖天然地面得土沙 1 份，Shift＋右键挖大格得 4 份。",
+            "Shovel: left-click inland for a basin (fills in 2 days). RMB digs 1 soil or sand from natural land; Shift+RMB digs 4.",
         ),
         (
             63,
@@ -200,11 +204,11 @@ const TIPS: [[Tip; 4]; 6] = [
             "Bench: turn soil or stone into fill. Mix sand with soil for 2 sandy soil, or stone for 2 gravel. Alt+RMB to lay.",
         ),
         (
-            371,
-            "先铺地，再建造",
-            "Lay floors first",
-            "一块大地板能拆成四小块。避开矿点，铺好再摆设施。持工具靠近，Shift＋左键回收设施，先清空箱子。",
-            "Split a floor into four. Avoid ore. Build on top. Empty chests first, then Shift+LMB with a tool to recover.",
+            31,
+            "拆除与移动设施",
+            "Moving structures",
+            "先清空箱子或熔炉。持镐靠近工作台、木屋等设施，Shift＋左键回收，换地方再放置。",
+            "Empty the chest or furnace. Equip a pick, stand close and Shift+LMB the structure to recover it. Place it again.",
         ),
         (
             32,
@@ -315,6 +319,21 @@ fn ingredients(id: usize) -> Vec<(usize, u32)> {
 const PREV: Rect = Rect::new(176., 606., 134., 41.);
 const NEXT: Rect = Rect::new(511., 606., 134., 41.);
 const BACK: Rect = Rect::new(748., 589., 269., 47.);
+#[test]
+fn survival_cards_link_to_recipes_and_use_touch_controls() {
+    assert_eq!(ingredients(TIPS[1][0].0), [(18, 1)]);
+    assert_eq!(ingredients(TIPS[1][2].0), [(0, 2), (1, 2)]);
+    for tab in 1..=4 {
+        for (row, &(_, _, _, zh, en)) in TIPS[tab - 1].iter().enumerate() {
+            let (zh, en) = touch_tip(tab, row, false).unwrap_or((zh, en));
+            for key in [
+                "右键", "左键", "鼠标", "Shift", "Alt", "RMB", "LMB", "click",
+            ] {
+                assert!(!zh.contains(key) && !en.contains(key), "{tab}:{row} {key}");
+            }
+        }
+    }
+}
 #[test]
 fn search_book_pages_links_and_empty_results() {
     let mut book = Book::default();

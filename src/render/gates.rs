@@ -64,7 +64,7 @@ impl Gate {
             );
         }
     }
-    pub fn hint(&self, player: Vec2, u: &Ui) {
+    pub fn hint(&self, player: Vec2, d: &crate::save::Island, u: &Ui) {
         if self.p.distance(player) >= GATE_RANGE {
             return;
         }
@@ -85,6 +85,13 @@ impl Gate {
         let w = if tier == 3 && !self.back { 480. } else { 290. };
         u.boxy(Rect::new(at.x - w * 0.5, at.y - 14., w, 28.), 0x132334);
         u.text(&text, at, 16, 0xffdf9e, w - 10.);
+        let status = crate::maps::gates::reset_status(d, &self.isle, u.en);
+        let center = at - vec2(0., 28.);
+        u.boxy(
+            Rect::new(center.x - 168., center.y - 13., 336., 26.),
+            0x132334,
+        );
+        u.text(&status, center, 15, 0x8de6c5, 324.);
     }
 }
 #[test]

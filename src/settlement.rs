@@ -4,7 +4,7 @@ use macroquad::prelude::*;
 mod selection;
 pub use selection::{hit, pick, pick_fire};
 mod paving;
-pub use paving::draw_floor;
+pub use paving::{draw_floor, draw_floor_scaled};
 pub fn floor(id: usize) -> bool {
     matches!(id, 250..=255 | 353..=359 | 371..=383)
 }
@@ -68,8 +68,15 @@ pub fn snap(id: usize, p: Vec2) -> Vec2 {
     }
 }
 pub fn radius(id: usize) -> f32 {
+    if crate::lighting::lamp(id) {
+        return crate::lighting::radius(id);
+    }
+    base_radius(id) * crate::lighting::RANGE_GAIN
+}
+
+// 特殊灯具的治疗和减渴仍使用原范围，扩大照明只影响光圈与防刷怪判定。
+pub(crate) fn base_radius(id: usize) -> f32 {
     match id {
-        crate::lighting::TORCH | crate::lighting::FLOAT => crate::lighting::radius(id),
         1 | 7 => 95.,
         9 | 61 => 165.,
         62 => 135.,

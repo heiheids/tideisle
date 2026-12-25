@@ -228,11 +228,12 @@ pub fn put(b: &mut [Stack], s: Stack) -> bool {
         false
     }
 }
+pub const STACK_LIMIT: u32 = 500;
 pub(crate) fn stack_limit(id: usize) -> u32 {
     if id == CANTEEN || tier(id) > 0 || crate::gear::unique(id) {
         1
     } else {
-        100
+        STACK_LIMIT
     }
 }
 
@@ -465,8 +466,8 @@ mod tests {
     #[test]
     fn stacks_and_hotbar_are_atomic() {
         let mut bag = vec![Stack::default(); 64];
-        assert!(add(&mut bag, 5, 101));
-        assert_eq!((bag[0].n, bag[1].n), (100, 1));
+        assert!(add(&mut bag, 5, 501));
+        assert_eq!((bag[0].n, bag[1].n), (500, 1));
         assert!(add(&mut bag, 31, 2) && add(&mut bag, 52, 1));
         assert_eq!(
             &bag[56..59],
@@ -490,9 +491,9 @@ mod tests {
         );
         let original = bag.clone();
         assert!(!add(&mut bag, 31, 60));
-        assert!(!take(&mut bag, 5, 102));
+        assert!(!take(&mut bag, 5, 502));
         assert_eq!(bag, original);
-        assert!(take(&mut bag, 5, 101));
+        assert!(take(&mut bag, 5, 501));
         assert_eq!(count(&bag, 5), 0);
         assert!(bag[..2].iter().all(|s| *s == Stack::default()));
     }
@@ -577,8 +578,8 @@ mod tests {
             }
         );
         b.fill(Stack::default());
-        assert!(add(&mut b, 221, 101) && add(&mut b, 78, 1));
-        assert_eq!((b[0].n, b[1].n, b[2].id), (100, 1, 78));
+        assert!(add(&mut b, 221, 501) && add(&mut b, 78, 1));
+        assert_eq!((b[0].n, b[1].n, b[2].id), (500, 1, 78));
         assert!(!add(&mut b, LIMIT, 1));
     }
     #[test]

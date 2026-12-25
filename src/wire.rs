@@ -16,7 +16,8 @@ use std::{
 // 三种独立种子和农田待运种子，旧客户端无法正确显示。
 // v22：个人销毁格、工作台箱子范围与传送石名称同步。
 // v23：工作台搜索与动态排序后按原始配方序号请求制作。
-pub const VERSION: u16 = 24;
+// v25：500 堆叠、批量制作和拆解、挑战难度与新键位。
+pub const VERSION: u16 = 25;
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 pub struct Wire {
     socket: TcpStream,

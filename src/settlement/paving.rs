@@ -10,7 +10,15 @@ fn material(id: usize) -> usize {
 }
 
 pub fn draw_floor(id: usize, p: Vec2, u: &Ui, tint: Color) {
-    let h = half(id);
+    draw_floor_scaled(id, p, u, tint, 1.);
+}
+
+fn projected_half(id: usize, scale: f32) -> f32 {
+    half(id) * scale
+}
+
+pub fn draw_floor_scaled(id: usize, p: Vec2, u: &Ui, tint: Color, scale: f32) {
+    let h = projected_half(id, scale);
     let tile = material(id);
     let src = crate::ui::source(tile);
     let q = p - Vec2::splat(h);
@@ -54,6 +62,17 @@ pub fn draw_floor(id: usize, p: Vec2, u: &Ui, tint: Color) {
             indices: vec![0, 1, 2, 0, 2, 3],
             texture: Some(u.icons.clone()),
         });
+    }
+}
+
+#[test]
+fn chart_floors_follow_grid_at_every_zoom() {
+    let fit = 248. / crate::world::LIMIT;
+    for scale in [fit, fit * 19.5, 0.02, 0.165, 0.55, 1., 1.1] {
+        for (i, id) in (250..=255).chain(353..=359).enumerate() {
+            assert_eq!(2. * projected_half(id, scale), CELL * scale);
+            assert_eq!(2. * projected_half(371 + i, scale), crate::world::BLOCK * scale);
+        }
     }
 }
 

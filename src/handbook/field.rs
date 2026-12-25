@@ -134,8 +134,8 @@ pub(super) fn draw(tab: usize, d: &Island, u: &Ui) {
             (
                 "橙菱形 · 宝匣",
                 "Orange diamond · Vault",
-                "引开守卫后右键。每人得装备与群系符文（中圈Ⅰ、外圈Ⅱ）。每四轮一次，晶簇匣另赠本岛矿物。",
-                "Lure guards, right-click for gear + local rune (mid I, outer II). Crystal vaults add ore once per 4 runs.",
+                "引开守卫后右键。每人得装备和一枚与地牢同级的群系符石，三级必得Ⅲ级。晶簇匣每四轮另赠矿物。",
+                "Lure guards, right-click for gear and one rune matching dungeon tier (I–III). Extra ore once per 4 runs.",
             ),
         ]
     };

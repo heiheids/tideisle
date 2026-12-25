@@ -352,8 +352,8 @@ pub fn draw(d: &Island, idx: usize, u: &Ui) {
                 u,
                 567.,
                 u.tr(
-                    "材料每格可存 100 个，装备独立存放并保留词条。",
-                    "100 per stack. Equipment keeps its attributes and takes its own slot.",
+                    "材料每格可存 500 个，装备独立存放并保留词条。",
+                    "500 per stack. Equipment keeps its attributes and takes its own slot.",
                 ),
                 PAPER,
             );
