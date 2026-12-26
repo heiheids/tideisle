@@ -936,7 +936,7 @@ impl Inventory {
         } else {
             ui.gesture("右键拿半组或放一件 · 左键全放 · Shift＋右键穿戴", "RMB: take half / drop one · LMB: drop all · Shift+RMB: equip", "点按拿放整组 · 长按取半或放一件 · 双指长按穿戴", "Tap to move a stack · Hold to take half or place one · Two-finger hold to equip")
         };
-        let mut message = hint.to_owned();
+        let mut message = crate::ui::desktop_hint(hint).into_owned();
         let mut color = MINT;
         if let Some((src, n)) = self.source {
             let s = src.get(d);

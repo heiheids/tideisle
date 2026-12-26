@@ -46,9 +46,15 @@ impl WorldName {
             .filter(|c| !c.is_control())
             .collect();
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
-        if ctrl && is_key_pressed(KeyCode::A) {
+        if crate::input::shortcut_pressed(KeyCode::A) {
             self.selected = true;
-        } else if ctrl && is_key_pressed(KeyCode::V) {
+        } else if self.selected && crate::input::copy_selection(&self.value) {
+            if crate::input::command_pressed(KeyCode::X) {
+                self.value.clear();
+                self.selected = false;
+                self.missing = true;
+            }
+        } else if crate::input::shortcut_pressed(KeyCode::V) {
             if let Some(t) = macroquad::miniquad::window::clipboard_get() {
                 self.append(t.trim());
             }
@@ -74,9 +80,12 @@ impl WorldName {
             GOLD,
             162.,
         );
-        if self.focused {
-            crate::panels::keyboard::request();
-        }
+        let composing = if self.focused {
+            let value = if self.selected { "" } else { &self.value };
+            crate::panels::keyboard::centered(u.font, FIELD.center() - vec2(29., 0.), value, 22, 474.)
+        } else {
+            None
+        };
         u.boxy(
             FIELD,
             if self.missing {
@@ -87,7 +96,9 @@ impl WorldName {
                 0x265764
             },
         );
-        let text = if self.value.is_empty() {
+        let text = if let Some(label) = composing {
+            label
+        } else if self.value.is_empty() {
             u.tr("请输入存档名称", "Enter a save name").into()
         } else if self.focused && !self.selected {
             format!("{}|", self.value)

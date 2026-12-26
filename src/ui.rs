@@ -8,11 +8,30 @@ pub(crate) fn touch_hints() -> bool {
 /// 仅用于图鉴、手册和采集预览的内置说明。组合键先匹配，避免将放置误写为长按。
 /// 不可用于玩家名称、聊天、存档或可编辑文本。
 pub(crate) fn guide_text(text: &str) -> std::borrow::Cow<'_, str> {
-    use std::borrow::Cow;
-    if !touch_hints() {
-        return Cow::Borrowed(text);
+    if touch_hints() {
+        touch_guide_text(text)
+    } else {
+        desktop_hint(text)
     }
-    touch_guide_text(text)
+}
+
+/// 只处理内置提示。不要改动聊天、名称或已经适配触屏的文案。
+pub(crate) fn desktop_hint(text: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    if cfg!(target_os = "macos") && text.contains("Alt") {
+        Cow::Owned(text.replace("Alt+", "Option+")
+            .replace("Alt＋", "Option＋").replace("Alt ", "Option "))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_key_names_in_both_languages() {
+    assert_eq!(guide_text("Alt＋右键放置"), "Option＋右键放置");
+    assert_eq!(guide_text("Alt+RMB, release Alt to use"), "Option+RMB, release Option to use");
+    assert_eq!(guide_text("Alternating attacks"), "Alternating attacks");
 }
 
 fn touch_guide_text(text: &str) -> std::borrow::Cow<'_, str> {
@@ -74,7 +93,7 @@ fn touch_guide_combinations_take_priority() {
         ("按住左键", "按住普攻"),
     ] {
         assert_eq!(touch_guide_text(original), expected);
-        if !touch_hints() {
+        if !touch_hints() && !cfg!(target_os = "macos") {
             assert_eq!(guide_text(original), original);
         }
     }

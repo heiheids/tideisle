@@ -620,6 +620,10 @@ pub fn get_screen_data() -> Image {
         crate::window::get_internal_gl().flush();
     }
 
+    #[cfg(target_os = "macos")]
+    if let Some((width, height, bytes)) = get_quad_context().read_screen_rgba() {
+        return Image { width: width as u16, height: height as u16, bytes };
+    }
     let context = get_context();
 
     let texture_id = get_quad_context().new_render_texture(miniquad::TextureParams {

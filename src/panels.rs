@@ -707,6 +707,17 @@ fn help(d: &Island, ui: &Ui<'_>) {
                 "View fish; swipe to turn pages",
             ),
         ]
+    } else if cfg!(target_os = "macos") {
+        let mut mac = rows;
+        mac[4] = (ui.tr("右键", "Right click"), "双指点按或 Ctrl＋点按交互，按住移动", "Two-finger or Ctrl-click · hold to move");
+        mac[5] = (ui.tr("左键", "Left click"), "攻击、采集 · Option＋右键放置", "Attack, gather · Option+RMB to build");
+        mac[6] = (key(Journal), "鱼类图鉴 · 双指滚动翻页", "Fish guide · two-finger scroll");
+        mac[10] = (key(Map), "海图 · 拖动平移，双指捏合缩放", "Chart · drag to pan, pinch to zoom");
+        mac[11] = (key(Save), "保存当前岛屿 · 也可用 Cmd＋S", "Save island · Cmd+S also works");
+        if d.rules.creative() {
+            mac[7] = (ui.tr("Cmd＋点按", "Cmd+click"), "模拟中键 · 创造模式取样", "Middle click · sample in Creative");
+        }
+        mac
     } else {
         rows
     };

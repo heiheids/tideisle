@@ -2,6 +2,30 @@
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub(crate) fn shortcut_pressed(key: KeyCode) -> bool {
+    command_pressed(key)
+        || ((is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl))
+            && is_key_pressed(key))
+}
+
+pub(crate) fn copy_selection(value: &str) -> bool {
+    if !value.is_empty() && (command_pressed(KeyCode::C) || command_pressed(KeyCode::X)) {
+        macroquad::miniquad::window::clipboard_set(value);
+        return true;
+    }
+    false
+}
+
+pub(crate) fn command_pressed(key: KeyCode) -> bool {
+    #[cfg(target_os = "macos")]
+    return is_command_pressed(key);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = key;
+        false
+    }
+}
+
 // 保留旧存档的前三个索引。不同宽高比通过 viewport 扩大可见范围。
 pub const SIZES: &[(u32, u32)] = &[
     (1024, 576),
@@ -229,7 +253,7 @@ impl View {
             sweep: down(Action),
             map: press(Map),
             help: press(Help),
-            save: press(Save),
+            save: press(Save) || command_pressed(KeyCode::S),
             normal: inside && (press(Normal) || down(Normal)),
             heavy: inside && (press(Heavy) || down(Heavy)),
             shift: is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift),

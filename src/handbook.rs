@@ -525,7 +525,7 @@ impl Book {
                 );
                 u.icon(id, vec2(224., r.y + 51.), 65.);
                 u.text(u.tr(zh, en), vec2(432., r.y + 29.), 21, GOLD, 310.);
-                u.text(u.tr(z, e), vec2(679., r.y + 69.), 18, PAPER, 793.);
+                u.text(&crate::ui::desktop_hint(u.tr(z, e)), vec2(679., r.y + 69.), 18, PAPER, 793.);
                 u.text(
                     u.tr("查看物品  >", "Item  >"),
                     vec2(1026., r.y + 28.),

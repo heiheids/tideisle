@@ -38,6 +38,28 @@ impl Wire {
             last: Instant::now(),
         })
     }
+    // 单步模拟测试必须先确认输入帧已到达，否则测到的是 TCP 延迟而非松键行为。
+    #[cfg(test)]
+    pub(crate) fn wait_for_input_frame(&self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut bytes = [0u8; 2048 + 4];
+        loop {
+            match self.socket.peek(&mut bytes) {
+                Ok(0) => panic!("连接提前关闭"),
+                Ok(n) if n >= 4 => {
+                    let header = u32::from_be_bytes(bytes[..4].try_into().unwrap());
+                    if n >= 4 + (header & 0x7fff_ffff) as usize {
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                Err(e) => panic!("读取输入失败: {e}"),
+            }
+            assert!(Instant::now() < deadline, "等待输入帧超时");
+            std::thread::yield_now();
+        }
+    }
     pub fn idle(&self) -> bool {
         self.tx.is_empty()
     }

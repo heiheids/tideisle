@@ -2,6 +2,9 @@
 mod archive;
 #[cfg(windows)]
 mod dialog;
+#[cfg(target_os = "macos")]
+#[path = "backup/macos.rs"]
+mod dialog;
 #[cfg(test)]
 use super::paths;
 use super::{Island, album, load, marker, new_id, valid};
@@ -30,9 +33,9 @@ impl Notice {
 }
 
 pub fn choose(dir: &Path, export: Option<u64>, en: bool) -> Notice {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let path = dialog::pick(export, en);
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let path: io::Result<Option<std::path::PathBuf>> = {
         let _ = en;
         Err(io::Error::from(io::ErrorKind::Unsupported))

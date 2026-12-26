@@ -1,6 +1,6 @@
 # Tide Isle · 潮生岛
 
-[简体中文](README.md) · English | **v0.18.31** · Windows / Android · [GPL-3.0-only](LICENSE)
+[简体中文](README.md) · English | **v0.18.31** · Windows / Android / [macOS source build](#macos) · [GPL-3.0-only](LICENSE)
 
 ![Island landscape in Tide Isle](assets/title.png)
 
@@ -19,7 +19,7 @@ Tier 3 mobs have a 25% chance to drop gear. Of those drops, 10% are Epic or Lege
 - Opt into Challenge in Survival or Hardcore: ×5 monster damage, ×3 monster HP and ×2 monster drops with no extra rarity rolls. The host can toggle this under **Menu → Achievements & Challenge**. Track 12 shared island milestones there.
 - Stack up to 500 common items. Deposit matching items, restock, split stacks and sort gear. Filter craftable recipes, craft in batches and salvage multiple items. After four failed bearing trials the next is guaranteed.
 - Light radii are triple the previous version. Get dungeon directions and reset timers, drag to preview touch placement, click to sow or collect, and clear planted berry bushes and rubber trees with an axe.
-- Device settings persist across worlds. Remap chat and use XInput on Windows or standard Android gamepads. See the [guide](GUIDE.en.md). Back up saves before upgrading: older versions cannot read stacks above 100.
+- Device settings persist across worlds. Remap chat and use XInput on Windows, standard Android gamepads or extended gamepads on macOS. See the [guide](GUIDE.en.md). Back up saves before upgrading: older versions cannot read stacks above 100.
 
 ## v0.18.29 Contextual controls
 
@@ -86,6 +86,17 @@ cargo build --release --locked --bin tideisle
 ```
 
 Run tests with `cargo test --release --locked --bin tideisle`.
+
+### macOS
+
+Install stable Rust and the Xcode Command Line Tools, then run these commands from the repository root.
+
+```sh
+./macos/build.sh
+open "target/macos/潮生岛.app"
+```
+
+Saves live in `~/Library/Application Support/TideIsle/Saves`. OpenGL is the default. To try Metal, quit the game and run `open "target/macos/潮生岛.app" --args --metal`. See the [macOS guide (Chinese)](macos/README.md) for universal builds and DMG packaging.
 
 ### Android 7.0 and later
 

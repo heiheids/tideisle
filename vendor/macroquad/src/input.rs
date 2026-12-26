@@ -132,6 +132,18 @@ pub fn is_key_released(key_code: KeyCode) -> bool {
     context.keys_released.contains(&key_code)
 }
 
+/// True on the frame in which the Mac window resigned key status.
+#[cfg(target_os = "macos")]
+pub fn window_lost_focus() -> bool {
+    get_context().lost_focus
+}
+
+/// Was this key pressed with Command on this frame?
+#[cfg(target_os = "macos")]
+pub fn is_command_pressed(key_code: KeyCode) -> bool {
+    get_context().command_pressed.contains(&key_code)
+}
+
 /// Detect if any key is being pressed
 pub fn is_any_key_down() -> bool {
     let context = get_context();
