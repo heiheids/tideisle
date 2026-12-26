@@ -37,3 +37,19 @@ doctest = false
 miniquad = { path = "vendor/miniquad" }
 
 macroquad = { path = "vendor/macroquad" }
+
+# 本地开发：本 crate 轻度优化（编译快、启动和帧率接近正式版），保留调试信息可断点。
+# 依赖（macroquad、image、miniz_oxide 等）按发布版优化，图片解码/字体加载不再慢几十倍。
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# 本地快速迭代（cargo run --profile fast --bin tideisle）：
+# 运行时与 release 一致，但启用增量编译，小幅改动重编更快；保留行号信息以便断点/回溯。
+[profile.fast]
+inherits = "release"
+incremental = true
+debug = "line-tables-only"

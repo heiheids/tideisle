@@ -256,6 +256,7 @@ async fn main() {
     let mut heard_break = None;
     let art = render::Art::new();
     let audio = sound::Audio::new().await;
+    let mut alert = sound::Alert::default();
     let mut score = music::Player::new().await;
     let mut sea = terrain::Sea::bake(&g.data.world);
     // 原生分辨率直接绘制；窗口变化时同步更新相机与点击映射。
@@ -2017,6 +2018,21 @@ async fn main() {
             && !g.data.mute
         {
             audio.play(cue)
+        }
+        // 只有打开游戏菜单才停下低血量与饥渴提醒，其余界面继续计时。
+        let warning = !preview
+            && !home
+            && !menu
+            && g.data.id != 0
+            && !g.data.spirit
+            && hub.screen == pause::Screen::Closed;
+        if alert.tick(
+            [g.data.stats.hp, g.data.stats.hunger, g.data.stats.thirst],
+            dt,
+            !warning,
+        ) && !g.data.mute
+        {
+            audio.play(Cue::Warn);
         }
         if !preview {
             score.update(&g.data, get_frame_time().clamp(0., 1.));

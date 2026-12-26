@@ -24,9 +24,10 @@ pub enum Cue {
     Smash,
     Bow,
     Break,
+    Warn,
 }
 
-const CUES: [Cue; 18] = [
+const CUES: [Cue; 19] = [
     Cue::Tap,
     Cue::Step,
     Cue::Paddle,
@@ -45,7 +46,47 @@ const CUES: [Cue; 18] = [
     Cue::Smash,
     Cue::Bow,
     Cue::Break,
+    Cue::Warn,
 ];
+
+/// 生命、饱食或饮水低于该值时开始提醒。
+pub const ALERT_LOW: f32 = 20.;
+/// 刚好触发提醒时两次「滴滴」的最长间隔（秒）。
+pub const ALERT_SLOW: f32 = 2.3;
+/// 数值降到零时的最短间隔（秒），仍长于单次提示音时长。
+pub const ALERT_FAST: f32 = 0.45;
+
+/// 数值越接近零，提醒间隔越短；零与负数使用最短间隔。
+pub fn alert_interval(lowest: f32) -> f32 {
+    let ratio = (lowest.max(0.) / ALERT_LOW).clamp(0., 1.);
+    ALERT_FAST + (ALERT_SLOW - ALERT_FAST) * ratio
+}
+
+/// 低生命、饥饿与缺水的提示节拍。打开游戏菜单时冻结，不吞掉已走过的间隔。
+#[derive(Default)]
+pub struct Alert {
+    wait: f32,
+}
+
+impl Alert {
+    /// 返回本帧是否应播放一次提示音。`paused` 为真时计时暂停。
+    pub fn tick(&mut self, vitals: [f32; 3], dt: f32, paused: bool) -> bool {
+        if paused || dt <= 0. || !dt.is_finite() {
+            return false;
+        }
+        let lowest = vitals.into_iter().fold(f32::INFINITY, f32::min);
+        if !(lowest <= ALERT_LOW) {
+            self.wait = 0.;
+            return false;
+        }
+        self.wait -= dt;
+        if self.wait > 0. {
+            return false;
+        }
+        self.wait = alert_interval(lowest);
+        true
+    }
+}
 
 // 试听原声按每桨 680 ms 切分，停船后不再触发下一桨。
 const PADDLES: [&[u8]; 4] = [
@@ -265,6 +306,11 @@ fn synthesize(cue: Cue) -> Vec<u8> {
         Cue::Fail => s.tone(0, 190, 294., 147., 0.14),
         Cue::Save => s.chime(&[659.26, 587.33, 784.], 83),
         Cue::Start => s.chime(&[392., 493.88, 587.33, 880., 784.], 114),
+        // 轻微急促的两声短鸣，给生存数值留出提醒但不盖住音乐。
+        Cue::Warn => {
+            s.tone(0, 54, 932., 932., 0.12);
+            s.tone(104, 54, 932., 932., 0.12);
+        }
     }
     s.wav()
 }
@@ -319,5 +365,36 @@ mod tests {
         for cue in CUES {
             bank.play(cue);
         }
+    }
+
+    #[test]
+    fn warn_interval_shortens_as_vitals_approach_zero() {
+        let values = [0., 5., 10., 15., ALERT_LOW];
+        for pair in values.windows(2) {
+            assert!(alert_interval(pair[0]) < alert_interval(pair[1]));
+        }
+        assert_eq!(alert_interval(0.), ALERT_FAST);
+        assert_eq!(alert_interval(-4.), ALERT_FAST);
+        assert_eq!(alert_interval(ALERT_LOW), ALERT_SLOW);
+    }
+
+    #[test]
+    fn alert_beeps_immediately_and_freezes_only_while_paused() {
+        let mut a = Alert::default();
+        assert!(!a.tick([100., 100., 100.], 5., false));
+        assert!(a.tick([10., 100., 100.], 0.1, false));
+        assert_eq!(a.wait, alert_interval(10.));
+        // 打开菜单时不计时，也不播放；菜单关闭后继续剩余间隔。
+        assert!(!a.tick([10., 100., 100.], 100., true));
+        assert_eq!(a.wait, alert_interval(10.));
+        let wait = alert_interval(10.);
+        assert!(!a.tick([10., 100., 100.], wait - 0.01, false));
+        assert!(a.tick([10., 100., 100.], 0.02, false));
+        // 更接近零时下一次间隔更短。
+        assert!(a.tick([2., 100., 100.], 100., false));
+        assert_eq!(a.wait, alert_interval(2.));
+        // 数值恢复后清除等待，下次跌破阈值立刻提醒。
+        assert!(!a.tick([21., 100., 100.], 0.01, false));
+        assert!(a.tick([21., 100., 20.], 0.01, false));
     }
 }
