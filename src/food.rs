@@ -449,6 +449,26 @@ fn survival_warning(thirst: f32, hunger: f32, en: bool) -> &'static str {
     text[en as usize]
 }
 
+/// 低数值行按约一秒的节奏明暗闪烁，最低仍保留可读的亮度。
+fn blink_amount(t: f32, low: bool) -> f32 {
+    if low {
+        0.3 + 0.7 * ((t * 6.5).sin() * 0.5 + 0.5)
+    } else {
+        1.
+    }
+}
+
+/// 按比例混合两种不透明十六进制颜色。
+fn blend_color(dst: u32, src: u32, amount: f32) -> u32 {
+    let amount = amount.clamp(0., 1.);
+    let channel = |shift: u32| {
+        let a = ((dst >> shift) & 0xff) as f32;
+        let b = ((src >> shift) & 0xff) as f32;
+        ((a + (b - a) * amount).round() as u32) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
 /// 左上角小地图下方，后续钓鱼状态从 y=340 开始。低水分/饱食有独立提醒栏。
 pub fn draw(d: &Island, u: &Ui) {
     let s = &d.stats;
@@ -458,6 +478,7 @@ pub fn draw(d: &Island, u: &Ui) {
     let key = d.settings.keys.label(crate::input::Bind::Tide);
     let h = 74. + rows as f32 * 17. + if warning.is_empty() { 0. } else { 18. };
     u.boxy(Rect::new(16., 190., 190., h), INK);
+    let t = get_time() as f32;
     for (i, (label, value, col)) in [
         (u.tr("生命", "HP"), s.hp, 0xff796b),
         (u.tr("饱食", "Food"), s.hunger, 0xfbc15b),
@@ -468,15 +489,22 @@ pub fn draw(d: &Island, u: &Ui) {
     {
         let y = 205. + i as f32 * 22.;
         let value = value.clamp(0., 100.);
-        let color = if value <= 20. { 0xff9785 } else { PAPER };
+        let low = value <= 20.;
+        let blink = blink_amount(t, low);
+        let color = if low {
+            blend_color(INK, 0xff9785, blink)
+        } else {
+            PAPER
+        };
         u.text(label, vec2(46., y), 15, color, 44.);
         draw_rectangle(71., y - 6., 94., 12., Color::from_hex(0x071e29));
+        let bar = Color::from_hex(col);
         draw_rectangle(
             73.,
             y - 4.,
             (value * 0.90).round(),
             8.,
-            Color::from_hex(col),
+            Color::new(bar.r, bar.g, bar.b, blink),
         );
         u.text(
             &format!("{:.0}", value.ceil()),
@@ -551,6 +579,20 @@ mod tests {
             assert!(survival_warning(21., 20., en).contains(if en { "food" } else { "饥饿" }));
             assert!(survival_warning(20., 20., en).contains(if en { "eat & drink" } else { "又饿又渴" }));
         }
+    }
+    #[test]
+    fn low_vitals_blink_between_dim_and_bright() {
+        assert_eq!(blink_amount(1.25, false), 1.);
+        let (mut min, mut max) = (f32::MAX, f32::MIN);
+        for i in 0..100 {
+            let v = blink_amount(i as f32 * 0.1, true);
+            min = min.min(v);
+            max = max.max(v);
+        }
+        assert!(min >= 0.29 && max <= 1.);
+        assert!(max - min > 0.5);
+        assert_eq!(blend_color(0x113443, 0xff9785, 0.), 0x113443);
+        assert_eq!(blend_color(0x113443, 0xff9785, 1.), 0xff9785);
     }
     #[test]
     fn menu_is_seeded_unique_and_always_has_starter_buffs() {

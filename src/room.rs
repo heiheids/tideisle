@@ -443,11 +443,12 @@ mod tests {
     fn connect_as(r: &mut Room, g: &mut Game, name: &str, profile: u64) -> Wire {
         let mut c =
             Wire::new(TcpStream::connect(r.listener.local_addr().unwrap()).unwrap()).unwrap();
-        r.begin(g);
         let challenge = loop {
+            r.begin(g);
             if let Some(v) = c.receive::<[u8; 32]>(512).unwrap() {
                 break v;
             }
+            std::thread::sleep(std::time::Duration::from_millis(1));
         };
         let mut hello = Hello {
             proof: [0; 32],
@@ -601,8 +602,13 @@ mod tests {
         for key in ["", "bad-pass"] {
             let mut c = Wire::new(TcpStream::connect(room.listener.local_addr().unwrap()).unwrap())
                 .unwrap();
-            room.begin(&mut g);
-            let nonce = c.receive::<[u8; 32]>(512).unwrap().unwrap();
+            let nonce = loop {
+                room.begin(&mut g);
+                if let Some(v) = c.receive::<[u8; 32]>(512).unwrap() {
+                    break v;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            };
             let mut h = Hello {
                 profile: 0,
                 version: VERSION,
