@@ -54,8 +54,7 @@ impl Editor {
         if is_key_pressed(KeyCode::Backspace) {
             text.pop();
         } else {
-            let paste = (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl))
-                && is_key_pressed(KeyCode::V);
+            let paste = crate::input::shortcut_pressed(KeyCode::V);
             let incoming = if paste {
                 macroquad::miniquad::window::clipboard_get().unwrap_or_default()
             } else {
@@ -75,7 +74,9 @@ impl Editor {
     }
     pub(crate) fn draw(&self, u: &Ui) {
         let Some(text) = &self.0 else { return };
-        crate::panels::keyboard::request();
+        let label = crate::panels::keyboard::centered(u.font, FIELD.center(), text, 22, 590.)
+            .unwrap_or_else(|| format!("{text}|"));
+        #[cfg(not(target_os = "macos"))]
         macroquad::miniquad::window::set_ime_enabled(true);
         crate::viewport::veil(Color::new(0., 0.04, 0.1, 0.72));
         u.boxy(Rect::new(297., 210., 686., 250.), INK);
@@ -90,7 +91,7 @@ impl Editor {
             616.,
         );
         u.boxy(FIELD, PAPER);
-        u.text(&format!("{text}|"), FIELD.center(), 22, INK, 590.);
+        u.text(&label, FIELD.center(), 22, INK, 590.);
         u.button(CANCEL, u.tr("取消", "Cancel"), false);
         u.button(SAVE, u.tr("保存名称", "Save name"), true);
     }

@@ -65,8 +65,11 @@ impl Projection {
     }
     // 缩放保持鼠标下面的世界位置不动；边界上优先限制视口中心。
     fn zoom(&mut self, anchor: Vec2, wheel: f32) {
+        self.zoom_to(anchor, zoomed(self.scale, wheel, FIT, 1.1));
+    }
+    fn zoom_to(&mut self, anchor: Vec2, scale: f32) {
         let fixed = self.world(anchor);
-        self.scale = zoomed(self.scale, wheel, FIT, 1.1);
+        self.scale = scale.clamp(FIT, 1.1);
         self.center = bounded(self.center + fixed - self.world(anchor));
     }
     fn visible(self, p: Vec2, pad: f32) -> bool {
@@ -176,6 +179,14 @@ impl Maps {
         }
         let q = self.view.world(c.pointer);
         inside_world(q).then_some(q)
+    }
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn pinch(&mut self, d: &Island, p: Vec2, delta: f32) {
+        if self.draft.is_none() && CHART.contains(p) && delta.is_finite()
+            && (d.rules.creative() || crate::ruins::at(&d.world, d.player).is_none())
+        {
+            self.view.zoom_to(p, self.view.scale * delta.exp());
+        }
     }
     pub fn update(&mut self, d: &mut Island, c: &Controls, big: bool) -> bool {
         let p = c.pointer;
@@ -388,7 +399,11 @@ impl Maps {
             for (row, text) in [
                 ui.gesture("悬停查看海域", "Hover for sea", "点按看海域", "Tap for sea"),
                 pin_tip,
-                ui.gesture("左键或中键拖动 · 滚轮缩放", "Left / middle drag · Scroll to zoom", "单指拖动 · 双指缩放", "Drag to pan · Pinch to zoom"),
+                if cfg!(target_os = "macos") {
+                    ui.tr("按住拖动 · 双指捏合或滚动缩放", "Drag to pan · Pinch or scroll to zoom")
+                } else {
+                    ui.gesture("左键或中键拖动 · 滚轮缩放", "Left / middle drag · Scroll to zoom", "单指拖动 · 双指缩放", "Drag to pan · Pinch to zoom")
+                },
                 ui.tr("已探索的特色岛", "Discovered islands"),
             ]
             .into_iter()
@@ -864,6 +879,25 @@ fn draw_chart(v: Projection, d: &Island, ui: &Ui<'_>, art: &crate::render::Art, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pinch_preserves_anchor_and_ignores_sidebar() {
+        let d = Island::default();
+        let mut map = Maps::default();
+        map.open(&d);
+        let point = middle(CHART) + vec2(75., 44.);
+        let fixed = map.view.world(point);
+        let start = map.view.scale;
+        map.pinch(&d, point, 0.15);
+        assert!(map.view.scale > start);
+        assert!(map.view.screen(fixed).distance(point) < 0.01);
+        let enlarged = map.view;
+        map.pinch(&d, vec2(1010., 260.), -0.2);
+        assert!(map.view == enlarged);
+        map.pinch(&d, point, -10.);
+        assert_eq!(map.view.scale, FIT);
+        map.pinch(&d, point, 10.);
+        assert_eq!(map.view.scale, 1.1);
+    }
     #[test]
     fn chart_fits_and_zoom_keeps_pointer() {
         let mut v = Maps::default().view;

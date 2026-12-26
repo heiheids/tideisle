@@ -191,18 +191,12 @@ fn roundup_ub_buffer(current_buffer: u64) -> u64 {
     ((current_buffer) + ((UNIFORM_BUFFER_ALIGN) - 1)) & !((UNIFORM_BUFFER_ALIGN) - 1)
 }
 
-// this scenario:
-// buffer.update(); draw(buffer); buffer.update(); draw(buffer);
-// is very problematic with metal's ownership model.
-// buffer.update() half-update buffer - it doesn't really send data to the GPU claiming ownership,
-// it postpone reading the CPU memory until drawcall will actually happen.
-// There is no way to flush the buffer and makes metal's "update" function to update GPU memory right away.
-// Thus miniquad keeps a lot of buffer's copies...
-const BUFFERS_IN_ROTATION: usize = 30;
-
-#[derive(Clone, Copy, Debug)]
+// An update cannot overwrite a range already referenced by an encoder.
+// Grow only on demand; a fixed 30 full-sized allocations per draw call
+// wastes considerable memory on Retina scenes with many sprite batches.
+#[derive(Debug)]
 pub struct Buffer {
-    raw: [ObjcId; BUFFERS_IN_ROTATION],
+    raw: Vec<ObjcId>,
     //buffer_type: BufferType,
     size: usize,
     //index_type: Option<IndexType>,
@@ -269,6 +263,7 @@ pub struct MetalContext {
     passes: Vec<RenderPassInternal>,
     command_queue: ObjcId,
     command_buffer: Option<ObjcId>,
+    pending_frame: Option<ObjcId>,
     render_encoder: Option<ObjcId>,
     view: ObjcId,
     device: ObjcId,
@@ -287,7 +282,85 @@ impl Default for MetalContext {
     }
 }
 
+impl Drop for MetalContext {
+    fn drop(&mut self) {
+        self.finish_pending_frame();
+    }
+}
+
 impl MetalContext {
+    // Let the CPU simulate the next frame while the GPU is drawing. Fence
+    // before the first write to resources the previous frame may still read.
+    fn finish_pending_frame(&mut self) {
+        if let Some(cmd) = self.pending_frame.take() {
+            unsafe {
+                let () = msg_send![cmd, waitUntilCompleted];
+                let () = msg_send![cmd, release];
+            }
+        }
+    }
+
+    fn reserve_buffer(&mut self, id: BufferId, required: usize) {
+        let buffer = &mut self.buffers[id.0];
+        let slot = buffer.next_value;
+        if slot == buffer.raw.len() {
+            buffer.raw.push(nil);
+        }
+        unsafe {
+            let old = buffer.raw[slot];
+            if !old.is_null() {
+                let capacity: usize = msg_send![old, length];
+                if capacity >= required { return; }
+                let () = msg_send![old, release];
+            }
+            let length = required.max(256).next_power_of_two();
+            let raw: ObjcId = msg_send![self.device, newBufferWithLength: length
+                options: MTLResourceOptions::CPUCacheModeWriteCombined];
+            assert!(!raw.is_null(), "Metal stream buffer allocation failed");
+            buffer.raw[slot] = raw;
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn read_rgba8(&mut self, texture: ObjcId, screen: bool) -> (u32, u32, Vec<u8>) {
+        assert!(self.render_encoder.is_none());
+        unsafe {
+            let width: usize = msg_send![texture, width];
+            let height: usize = msg_send![texture, height];
+            let row = width * 4;
+            let stride = (row + 255) & !255;
+            let size = stride * height;
+            let staging: ObjcId = msg_send![self.device, newBufferWithLength: size
+                options: MTLResourceOptions::StorageModeShared];
+            assert!(!staging.is_null(), "Metal readback allocation failed");
+            let cmd = self.command_buffer.take()
+                .unwrap_or_else(|| msg_send![self.command_queue, commandBuffer]);
+            let blit: ObjcId = msg_send![cmd, blitCommandEncoder];
+            let origin = MTLOrigin { x: 0, y: 0, z: 0 };
+            let region = MTLSize { width: width as u64, height: height as u64, depth: 1 };
+            let () = msg_send![blit, copyFromTexture: texture sourceSlice: 0usize
+                sourceLevel: 0usize sourceOrigin: origin sourceSize: region
+                toBuffer: staging destinationOffset: 0usize destinationBytesPerRow: stride
+                destinationBytesPerImage: size];
+            let () = msg_send![blit, endEncoding];
+            let () = msg_send![cmd, commit];
+            let () = msg_send![cmd, waitUntilCompleted];
+            let contents: *const u8 = msg_send![staging, contents];
+            let src = std::slice::from_raw_parts(contents, size);
+            let mut out = vec![0u8; row * height];
+            for (y, dst) in out.chunks_exact_mut(row).enumerate() {
+                let offset = if screen { height - y - 1 } else { y } * stride;
+                dst.copy_from_slice(&src[offset..offset + row]);
+                if screen {
+                    // MTKView uses BGRA and a top-left origin.
+                    for pixel in dst.chunks_exact_mut(4) { pixel.swap(0, 2); }
+                }
+            }
+            let () = msg_send![staging, release];
+            (width as u32, height as u32, out)
+        }
+    }
+
     pub fn new() -> MetalContext {
         unsafe {
             let view = crate::window::apple_view();
@@ -340,12 +413,12 @@ impl MetalContext {
                 }
             }
 
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
             let options = {
                 MTLResourceOptions::CPUCacheModeWriteCombined
                     | MTLResourceOptions::StorageModeManaged
             };
-            #[cfg(target_os = "ios")]
+            #[cfg(any(target_os = "ios", target_arch = "aarch64"))]
             let options = { MTLResourceOptions::CPUCacheModeWriteCombined };
 
             let uniform_buffers = [
@@ -360,6 +433,7 @@ impl MetalContext {
             MetalContext {
                 command_queue,
                 command_buffer: None,
+                pending_frame: None,
                 render_encoder: None,
                 view,
                 device,
@@ -406,10 +480,13 @@ impl RenderingBackend for MetalContext {
         let texture = self.textures.get(texture);
         unsafe {
             msg_send_![texture.texture, release];
+            msg_send_![texture.sampler, release];
+            msg_send_![texture.sampler_descriptor, release];
         }
     }
     fn apply_viewport(&mut self, _x: i32, _y: i32, _w: i32, _h: i32) {}
     fn apply_scissor_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        if self.render_encoder == Some(nil) { return; }
         assert!(self.render_encoder.is_some());
 
         let (_, screen_height) = crate::window::screen_size();
@@ -441,7 +518,8 @@ impl RenderingBackend for MetalContext {
         };
 
         texture.sampler = unsafe {
-            let sampler_descriptor = msg_send_![class!(MTLSamplerDescriptor), new];
+            msg_send_![texture.sampler, release];
+            let sampler_descriptor = texture.sampler_descriptor;
             msg_send_![sampler_descriptor, setMinFilter: filter];
             msg_send_![sampler_descriptor, setMipFilter: mipmap_filter];
             msg_send_![
@@ -459,6 +537,7 @@ impl RenderingBackend for MetalContext {
         };
 
         texture.sampler = unsafe {
+            msg_send_![texture.sampler, release];
             msg_send_![texture.sampler_descriptor, setMagFilter: filter];
             msg_send_![self.device, newSamplerStateWithDescriptor: texture.sampler_descriptor]
         };
@@ -479,6 +558,7 @@ impl RenderingBackend for MetalContext {
         };
 
         texture.sampler = unsafe {
+            msg_send_![texture.sampler, release];
             //msg_send_![texture.sampler_descriptor, setRAddressMode: wrap];
             msg_send_![texture.sampler_descriptor, setSAddressMode: wrap_s];
             msg_send_![texture.sampler_descriptor, setTAddressMode: wrap_t];
@@ -494,7 +574,24 @@ impl RenderingBackend for MetalContext {
     ) {
         unimplemented!()
     }
+    #[cfg(target_os = "macos")]
+    fn read_screen_rgba(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+        unsafe {
+            let drawable: ObjcId = msg_send![self.view, currentDrawable];
+            if drawable.is_null() { return Some((0, 0, Vec::new())); }
+            let texture: ObjcId = msg_send![drawable, texture];
+            Some(self.read_rgba8(texture, true))
+        }
+    }
     fn texture_read_pixels(&mut self, _texture: TextureId, _bytes: &mut [u8]) {
+        #[cfg(target_os = "macos")]
+        {
+            let tex = self.textures.get(_texture);
+            assert_eq!(tex.params.format, TextureFormat::RGBA8);
+            let pixels = self.read_rgba8(tex.texture, false);
+            _bytes.copy_from_slice(&pixels.2);
+        }
+        #[cfg(not(target_os = "macos"))]
         unimplemented!()
     }
     fn texture_generate_mipmaps(&mut self, texture: TextureId) {
@@ -590,66 +687,36 @@ impl RenderingBackend for MetalContext {
     }
 
     fn new_buffer(&mut self, _: BufferType, _usage: BufferUsage, data: BufferSource) -> BufferId {
-        let mut raw = [nil; BUFFERS_IN_ROTATION];
         let size = match &data {
             BufferSource::Slice(data) => data.size,
             BufferSource::Empty { size, .. } => *size,
         };
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..BUFFERS_IN_ROTATION {
-            let buffer: ObjcId = if let BufferSource::Slice(data) = &data {
-                debug_assert!(data.is_slice);
-                let size = data.size as u64;
-                unsafe {
-                    msg_send![self.device,
-                              newBufferWithBytes:data.ptr
-                              length:size
-                              options:MTLResourceOptions::StorageModeShared]
-                }
-            } else {
-                #[cfg(target_os = "macos")]
-                let options = MTLResourceOptions::CPUCacheModeWriteCombined
-                    | MTLResourceOptions::StorageModeManaged;
-                #[cfg(target_os = "ios")]
-                let options = MTLResourceOptions::CPUCacheModeWriteCombined;
-                unsafe {
-                    msg_send![self.device,
-                              newBufferWithLength:size
-                              options:options]
-                }
-            };
-
-            unsafe {
-                msg_send_![buffer, retain];
-            }
-            raw[i] = buffer;
+        let id = BufferId(self.buffers.len());
+        self.buffers.push(Buffer { raw: Vec::new(), size, value: 0, next_value: 0 });
+        // Empty stream buffers are populated before the first draw. Allocate
+        // other buffers immediately so they can be bound without an update.
+        if let BufferSource::Slice(_) = data {
+            self.buffer_update(id, data);
+        } else if !matches!(_usage, BufferUsage::Stream) {
+            self.reserve_buffer(id, size);
         }
-        let buffer = Buffer {
-            raw,
-            size,
-            value: 0,
-            next_value: 0,
-        };
-        self.buffers.push(buffer);
-        BufferId(self.buffers.len() - 1)
+        id
     }
 
-    fn buffer_update(&mut self, buffer: BufferId, data: BufferSource) {
+    fn buffer_update(&mut self, id: BufferId, data: BufferSource) {
         let data = match data {
             BufferSource::Slice(data) => data,
             _ => panic!("buffer_update expects BufferSource::slice"),
         };
-        let buffer = &mut self.buffers[buffer.0];
-        assert!(data.size <= buffer.size);
-
-        unsafe {
-            let dest: *mut std::ffi::c_void = msg_send![buffer.raw[buffer.next_value], contents];
-            std::ptr::copy(data.ptr, dest, data.size);
-
-            #[cfg(target_os = "macos")]
-            msg_send_![buffer.raw[buffer.next_value], didModifyRange:NSRange::new(0, data.size as u64)];
-        }
+        assert!(data.size <= self.buffers[id.0].size);
+        self.finish_pending_frame();
+        self.reserve_buffer(id, data.size);
+        let buffer = &mut self.buffers[id.0];
         buffer.value = buffer.next_value;
+        unsafe {
+            let dest: *mut u8 = msg_send![buffer.raw[buffer.value], contents];
+            std::ptr::copy_nonoverlapping(data.ptr.cast::<u8>(), dest, data.size);
+        }
     }
 
     fn new_shader(
@@ -684,6 +751,7 @@ impl RenderingBackend for MetalContext {
                 vertex_function,
                 fragment_function,
             };
+            let () = msg_send![library, release];
             self.shaders.push(shader);
             Ok(ShaderId(self.shaders.len() - 1))
         }
@@ -723,15 +791,16 @@ impl RenderingBackend for MetalContext {
                 ];
             } else {
                 #[cfg(target_os = "macos")]
+                msg_send_![descriptor, setUsage: MTLTextureUsage::ShaderRead];
+                #[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
                 {
-                    msg_send_![descriptor, setUsage: MTLTextureUsage::ShaderRead];
                     msg_send_![descriptor, setStorageMode: MTLStorageMode::Managed];
                     msg_send_![
                         descriptor,
                         setResourceOptions: MTLResourceOptions::StorageModeManaged
                     ];
                 }
-                #[cfg(target_os = "ios")]
+                #[cfg(any(target_os = "ios", target_arch = "aarch64"))]
                 {
                     msg_send_![descriptor, setStorageMode: MTLStorageMode::Shared];
                     msg_send_![
@@ -753,7 +822,6 @@ impl RenderingBackend for MetalContext {
 
         let texture = unsafe {
             let sampler_descriptor = msg_send_![class!(MTLSamplerDescriptor), new];
-            msg_send_![sampler_descriptor, retain];
             let min_filter = match params.min_filter {
                 FilterMode::Nearest => MTLSamplerMinMagFilter::Nearest,
                 FilterMode::Linear => MTLSamplerMinMagFilter::Linear,
@@ -778,7 +846,6 @@ impl RenderingBackend for MetalContext {
                 newSamplerStateWithDescriptor: sampler_descriptor
             ];
             let raw_texture = msg_send_![self.device, newTextureWithDescriptor: descriptor];
-            msg_send_![raw_texture, retain];
             self.textures.0.push(Texture {
                 sampler: sampler_state,
                 texture: raw_texture,
@@ -847,6 +914,7 @@ impl RenderingBackend for MetalContext {
         height: i32,
         bytes: &[u8],
     ) {
+        self.finish_pending_frame();
         let raw_texture = self.textures.get(texture).texture;
         let region = MTLRegion {
             origin: MTLOrigin {
@@ -930,8 +998,8 @@ impl RenderingBackend for MetalContext {
             msg_send_![descriptor, setFragmentFunction:shader_internal.fragment_function];
             msg_send_![descriptor, setVertexDescriptor: vertex_descriptor];
             let color_attachments = msg_send_![descriptor, colorAttachments];
-            for i in 0..2 {
-                let color_attachment = msg_send_![color_attachments, objectAtIndexedSubscript: i];
+            {
+                let color_attachment = msg_send_![color_attachments, objectAtIndexedSubscript: 0];
                 let view_pixel_format: MTLPixelFormat = msg_send![self.view, colorPixelFormat];
                 msg_send_![color_attachment, setPixelFormat: view_pixel_format];
                 if let Some(color_blend) = params.color_blend {
@@ -946,7 +1014,7 @@ impl RenderingBackend for MetalContext {
                         equation: eq_alpha,
                         sfactor: src_alpha,
                         dfactor: dst_alpha,
-                    } = color_blend;
+                    } = params.alpha_blend.unwrap_or(color_blend);
                     msg_send_![
                         color_attachment,
                         setRgbBlendOperation: MTLBlendOperation::from(eq_rgb)
@@ -954,10 +1022,6 @@ impl RenderingBackend for MetalContext {
                     msg_send_![
                         color_attachment,
                         setAlphaBlendOperation: MTLBlendOperation::from(eq_alpha)
-                    ];
-                    msg_send_![
-                        color_attachment,
-                        setSourceRGBBlendFactor: MTLBlendFactor::from(src_rgb)
                     ];
                     msg_send_![
                         color_attachment,
@@ -1047,6 +1111,7 @@ impl RenderingBackend for MetalContext {
     }
 
     fn apply_pipeline(&mut self, pipeline: &Pipeline) {
+        if self.render_encoder == Some(nil) { return; }
         assert!(
             self.render_encoder.is_some(),
             "apply_pipeline before begin_pass"
@@ -1070,6 +1135,7 @@ impl RenderingBackend for MetalContext {
         index_buffer: BufferId,
         textures: &[TextureId],
     ) {
+        if self.render_encoder == Some(nil) { return; }
         assert!(
             self.render_encoder.is_some(),
             "apply_bindings before begin_pass"
@@ -1107,6 +1173,7 @@ impl RenderingBackend for MetalContext {
     }
 
     fn apply_uniforms_from_bytes(&mut self, uniform_ptr: *const u8, size: usize) {
+        if self.render_encoder == Some(nil) { return; }
         assert!(
             self.current_pipeline.is_some(),
             "apply_uniforms before apply_pipeline"
@@ -1118,11 +1185,11 @@ impl RenderingBackend for MetalContext {
 
         let render_encoder = self.render_encoder.unwrap();
 
-        self.current_frame_index = (self.current_frame_index + 1) % NUM_INFLIGHT_FRAMES;
+        self.finish_pending_frame();
 
         assert!(size < MAX_UNIFORM_BUFFER_SIZE as usize);
 
-        assert!(self.current_ub_offset < MAX_UNIFORM_BUFFER_SIZE);
+        assert!(self.current_ub_offset + size as u64 <= MAX_UNIFORM_BUFFER_SIZE);
 
         let buffer = self.uniform_buffers[self.current_frame_index];
         unsafe {
@@ -1133,8 +1200,8 @@ impl RenderingBackend for MetalContext {
                 size,
             );
 
-            #[cfg(target_os = "macos")]
-            msg_send_![buffer, didModifyRange:NSRange::new(0, size as u64)];
+            #[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+            msg_send_![buffer, didModifyRange:NSRange::new(self.current_ub_offset, size as u64)];
 
             msg_send_![render_encoder,
                        setVertexBuffer:buffer
@@ -1185,7 +1252,12 @@ impl RenderingBackend for MetalContext {
                     )
                 }
             };
-            assert!(!descriptor.is_null());
+            // MTKView may temporarily have no drawable during a resize
+            // or while minimized. Keep the simulation running for LAN peers.
+            if descriptor.is_null() {
+                self.render_encoder = Some(nil);
+                return;
+            }
 
             let color_attachments = msg_send_![descriptor, colorAttachments];
             let color_attachment = msg_send_![color_attachments, objectAtIndexedSubscript: 0];
@@ -1236,13 +1308,16 @@ impl RenderingBackend for MetalContext {
         );
 
         let render_encoder = self.render_encoder.unwrap();
-        unsafe { msg_send_!(render_encoder, endEncoding) };
+        if !render_encoder.is_null() {
+            unsafe { msg_send_!(render_encoder, endEncoding) };
+        }
 
         self.render_encoder = None;
         self.index_buffer = None;
     }
 
     fn draw(&self, base_element: i32, num_elements: i32, num_instances: i32) {
+        if self.render_encoder == Some(nil) { return; }
         assert!(self.render_encoder.is_some(), "draw before begin_pass!");
         let render_encoder = self.render_encoder.unwrap();
         assert!(self.index_buffer.is_some());
@@ -1273,10 +1348,20 @@ impl RenderingBackend for MetalContext {
         unsafe {
             assert!(!self.command_queue.is_null());
             let drawable: ObjcId = msg_send!(self.view, currentDrawable);
-            //msg_send_![drawable, retain];
-            msg_send_![self.command_buffer.unwrap(), presentDrawable: drawable];
-            msg_send_![self.command_buffer.unwrap(), commit];
-            msg_send_![self.command_buffer.unwrap(), waitUntilCompleted];
+            // A mid-frame screenshot may have submitted the last encoder.
+            let cmd = self.command_buffer.take()
+                .unwrap_or_else(|| msg_send![self.command_queue, commandBuffer]);
+            if !drawable.is_null() {
+                let () = msg_send![cmd, presentDrawable: drawable];
+            }
+            self.finish_pending_frame();
+            let () = msg_send![cmd, commit];
+            #[cfg(target_os = "macos")]
+            {
+                self.pending_frame = Some(msg_send![cmd, retain]);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let () = msg_send![cmd, waitUntilCompleted];
         }
         for buffer in &mut self.buffers {
             buffer.next_value = 0;
@@ -1284,8 +1369,6 @@ impl RenderingBackend for MetalContext {
         self.current_ub_offset = 0;
         self.current_pipeline = None;
         self.command_buffer = None;
-        if (self.current_frame_index + 1) >= 3 {
-            self.current_frame_index = 0;
-        }
+        self.current_frame_index = (self.current_frame_index + 1) % NUM_INFLIGHT_FRAMES;
     }
 }

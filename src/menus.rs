@@ -207,10 +207,13 @@ impl Overlay {
                 u.button(EXTRA, u.tr("恢复默认", "Reset defaults"), true);
                 (
                     u.tr("自定义快捷键", "Keyboard"),
-                    u.tr(
-                        "点选后按新键 · 已占用的键会互换 · Esc 取消",
-                        "Click and press a key · duplicates swap · Esc cancels",
-                    ),
+                    if cfg!(target_os = "macos") {
+                        u.tr("点选后按新键 · 占用键互换 · Esc 取消 · Cmd＋S 保存",
+                             "Press a key to swap · Esc cancels · Cmd+S also saves")
+                    } else {
+                        u.tr("点选后按新键 · 已占用的键会互换 · Esc 取消",
+                             "Click and press a key · duplicates swap · Esc cancels")
+                    },
                 )
             }
             _ => unreachable!(),

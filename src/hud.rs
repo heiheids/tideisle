@@ -237,10 +237,11 @@ pub fn draw_session(g: &Game, u: &Ui, world_cursor: Vec2, online: bool, placing:
     if (tip.is_none() || ui::touch_hints())
         && let Some(text) = guidance::text(g, world_cursor - g.origin(), ui::touch_hints(), placing)
     {
-        let w = (measure_text(text, Some(u.font), 17, 1.).width + 32.).min(528.);
+        let text = ui::desktop_hint(text);
+        let w = (measure_text(&text, Some(u.font), 17, 1.).width + 32.).min(528.);
         let r = Rect::new(640. - w * 0.5, 574. - top, w, 32.);
         u.boxy(r, ui::INK);
-        u.text(text, r.center(), 17, ui::MINT, w - 20.);
+        u.text(&text, r.center(), 17, ui::MINT, w - 20.);
         tip = None;
     }
     let s = if let Some((s, r)) = tip {

@@ -1,6 +1,6 @@
 # 潮生岛 · Tide Isle
 
-简体中文 · [English](README.en.md) | **v0.18.31** · Windows / Android · [GPL-3.0-only](LICENSE)
+简体中文 · [English](README.en.md) | **v0.18.31** · Windows / Android / [macOS 源码构建](macos/README.md) · [GPL-3.0-only](LICENSE)
 
 ![潮生岛海岛风景](assets/title.png)
 
@@ -19,7 +19,7 @@
 - 生存和极限世界可选挑战：怪物伤害 ×5、生命 ×3、击杀战利品数量 ×2。新世界默认关闭。旧岛可在「菜单 → 成就与挑战」切换并查看 12 项全岛成就；联机由房主控制。稀有掉落不额外重抽。
 - 普通物品每格 500 个。箱子支持存入同类与补货，右键取半，背包支持装备和符石排序。工作台可筛选和批量制作，铁匠可批量拆解；轴承连败 4 次后下一次必成。
 - 照明半径扩大至上版 3 倍。海图提供地牢方向和刷新时间。触屏可拖动预览建造，点击可播种、拾取，斧头可移除种植的浆果丛和橡胶树。
-- 设置跨世界共用，聊天支持改键。支持 Windows XInput 与 Android 标准手柄，布局见[玩法指南](GUIDE.zh-CN.md)。升级前请备份存档，旧版无法读取超过 100 件的堆叠。
+- 设置跨世界共用，聊天支持改键。支持 Windows XInput、Android 标准手柄和 macOS 扩展手柄，布局见[玩法指南](GUIDE.zh-CN.md)。升级前请备份存档，旧版无法读取超过 100 件的堆叠。
 
 ## v0.18.29 操作引导
 
@@ -86,6 +86,17 @@ cargo build --release --locked --bin tideisle
 ```
 
 运行测试：`cargo test --release --locked --bin tideisle`。
+
+### macOS
+
+安装稳定版 Rust 和 Xcode Command Line Tools 后，在仓库根目录运行以下命令。
+
+```sh
+./macos/build.sh
+open "target/macos/潮生岛.app"
+```
+
+存档位于 `~/Library/Application Support/TideIsle/Saves`。默认使用 OpenGL。切换 Metal、构建通用版和制作 DMG 的步骤见 [macOS 指南](macos/README.md)。
 
 ### Android 7.0 及以上
 

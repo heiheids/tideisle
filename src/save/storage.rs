@@ -8,10 +8,13 @@ use std::{
 
 pub fn folder() -> PathBuf {
     // Windows 从快捷方式启动也以 EXE 为准。Android 的 APK 目录不可写，HOME 由 Activity 设为 filesDir。
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "macos")))]
     let base = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_owned));
+    // Finder 启动时工作目录不固定，签名后的 .app 内也不应写入用户数据。
+    #[cfg(target_os = "macos")]
+    let base = std::env::home_dir().map(|home| home.join("Library/Application Support/TideIsle"));
     #[cfg(target_os = "android")]
     let base = std::env::var_os("HOME").map(PathBuf::from);
     base.unwrap_or_else(|| PathBuf::from(".")).join("Saves")
@@ -152,6 +155,12 @@ fn migrate(dir: &Path, legacy: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::save::{self, Island};
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_saves_are_outside_the_app_bundle() {
+        let root = std::env::home_dir().unwrap();
+        assert_eq!(folder(), root.join("Library/Application Support/TideIsle/Saves"));
+    }
     #[test]
     fn first_launch_preserves_roster_recovery_seals_albums_and_deletions() {
         let temp =

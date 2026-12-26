@@ -173,8 +173,7 @@ impl Pause {
                             self.seed.push(ch)
                         }
                     }
-                    if is_key_down(KeyCode::LeftControl)
-                        && is_key_pressed(KeyCode::V)
+                    if crate::input::shortcut_pressed(KeyCode::V)
                         && let Some(v) = macroquad::miniquad::window::clipboard_get()
                         && v.trim().parse::<u64>().is_ok()
                     {
@@ -269,7 +268,7 @@ impl Pause {
                 742.,
             );
             if self.seed_focused {
-                crate::panels::keyboard::request();
+                crate::panels::keyboard::ascii();
             }
             u.boxy(
                 FIELD,

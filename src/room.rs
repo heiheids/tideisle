@@ -440,15 +440,22 @@ mod tests {
     fn connect(r: &mut Room, g: &mut Game, name: &str) -> Wire {
         connect_as(r, g, name, 0)
     }
+    fn challenge_from(r: &mut Room, g: &mut Game, c: &mut Wire) -> [u8; 32] {
+        // 回环连接也可能延迟到下一帧才能 accept，等待期间继续驱动房主。
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            r.begin(g);
+            if let Some(v) = c.receive(512).unwrap() {
+                return v;
+            }
+            assert!(Instant::now() < deadline, "等待房间握手超时");
+            std::thread::yield_now();
+        }
+    }
     fn connect_as(r: &mut Room, g: &mut Game, name: &str, profile: u64) -> Wire {
         let mut c =
             Wire::new(TcpStream::connect(r.listener.local_addr().unwrap()).unwrap()).unwrap();
-        r.begin(g);
-        let challenge = loop {
-            if let Some(v) = c.receive::<[u8; 32]>(512).unwrap() {
-                break v;
-            }
-        };
+        let challenge = challenge_from(r, g, &mut c);
         let mut hello = Hello {
             proof: [0; 32],
             profile,
@@ -560,6 +567,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
+        r.peers[0].wire.wait_for_input_frame();
         for frame in 0..3 {
             turn(&mut r, &mut g);
             let (v, _, party, seat) = rewards::receive(&mut c);
@@ -570,6 +578,7 @@ mod tests {
             old = v.data.player;
         }
         c.send(&Input::default()).unwrap();
+        r.peers[0].wire.wait_for_input_frame();
         turn(&mut r, &mut g);
         let (v, _, party, seat) = rewards::receive(&mut c);
         assert_eq!(old, v.data.player);
@@ -601,8 +610,7 @@ mod tests {
         for key in ["", "bad-pass"] {
             let mut c = Wire::new(TcpStream::connect(room.listener.local_addr().unwrap()).unwrap())
                 .unwrap();
-            room.begin(&mut g);
-            let nonce = c.receive::<[u8; 32]>(512).unwrap().unwrap();
+            let nonce = challenge_from(&mut room, &mut g, &mut c);
             let mut h = Hello {
                 profile: 0,
                 version: VERSION,

@@ -834,7 +834,7 @@ impl Art {
                     let q = cursor + vec2(0., 42.);
                     u.boxy(Rect::new(q.x - 87., q.y - 13., 174., 26.), 0x184353);
                     u.text(
-                        u.gesture("Alt + 左键  旋转", "Alt + Left: Rotate", "松开放置", "Release to place"),
+                        &crate::ui::desktop_hint(u.gesture("Alt + 左键  旋转", "Alt + Left: Rotate", "松开放置", "Release to place")),
                         q,
                         16,
                         0xffea90,

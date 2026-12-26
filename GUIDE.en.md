@@ -33,7 +33,7 @@ Tide Isle is a pixel-art survival sandbox. Build a base on the spawn island, cra
 
 Language, audio, display and controls are shared across worlds on this device. The first upgrade uses the most recent valid save. Assign Tab to Bag in the key bindings menu to swap it with Chat.
 
-### Gamepad (Windows XInput and Android standard controllers)
+### Gamepad (Windows XInput, standard Android controllers and macOS extended gamepads)
 
 Move with the left stick, aim with the right and press R3 to center the cursor. Both sticks move the menu cursor. A selects, gathers or drags, X interacts, B/Start goes back, Y opens the bag. RT attacks, LT uses a heavy skill. LB/RB change slots or pages, L3 opens the chart and Select opens help. D-pad up eats, down gathers, left modifies A for recovery with a pickaxe, right modifies X for placement. Use the keyboard for text.
 

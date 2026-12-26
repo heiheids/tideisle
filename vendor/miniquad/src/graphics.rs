@@ -1203,6 +1203,13 @@ pub trait RenderingBackend {
     fn texture_generate_mipmaps(&mut self, texture: TextureId);
     fn texture_resize(&mut self, texture: TextureId, width: u32, height: u32, bytes: Option<&[u8]>);
     fn texture_read_pixels(&mut self, texture: TextureId, bytes: &mut [u8]);
+
+    /// Direct drawable capture for backends without glCopyTexImage2D.
+    /// Bytes are bottom-up RGBA8, matching the existing OpenGL readback.
+    #[cfg(target_os = "macos")]
+    fn read_screen_rgba(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+        None
+    }
     fn texture_update_part(
         &mut self,
         texture: TextureId,

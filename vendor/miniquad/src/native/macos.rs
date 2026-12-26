@@ -23,7 +23,37 @@ use {
     },
 };
 
+mod ime;
+mod trackpad;
+pub use self::ime::marked_text;
+pub use self::trackpad::take_magnification;
+
+thread_local! {
+    static IDLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Only opt in for single-player menus. Network peers need regular updates.
+pub fn set_idle(idle: bool) {
+    IDLE.set(idle);
+}
+
+fn redraw_due(idle: bool, occluded: bool, elapsed: Duration) -> bool {
+    !idle || elapsed >= Duration::from_millis(if occluded { 100 } else { 15 })
+}
+
+#[test]
+fn idle_redraw_policy() {
+    assert!(redraw_due(false, true, Duration::ZERO));
+    assert!(!redraw_due(true, true, Duration::from_millis(90)));
+    assert!(redraw_due(true, true, Duration::from_millis(100)));
+    assert!(!redraw_due(true, false, Duration::from_millis(8)));
+    assert!(redraw_due(true, false, Duration::from_millis(16)));
+}
+
 pub struct MacosDisplay {
+    ime: ime::Input,
+    primary_button: Option<MouseButton>,
+    scroll: trackpad::Scroll,
     window: ObjcId,
     view: ObjcId,
     gl_context: ObjcId,
@@ -44,7 +74,6 @@ pub struct MacosDisplay {
     modifiers: Modifiers,
     native_requests: Receiver<Request>,
     update_requested: bool,
-    last_paint_start_time: Instant,
 }
 
 impl MacosDisplay {
@@ -91,14 +120,20 @@ impl MacosDisplay {
         }
     }
     fn set_window_size(&mut self, new_width: u32, new_height: u32) {
-        let mut frame: NSRect = unsafe { msg_send![self.window, frame] };
-        frame.origin.y += frame.size.height;
-        frame.origin.y -= new_height as f64;
-        frame.size = NSSize {
-            width: new_width as f64,
-            height: new_height as f64,
-        };
-        let () = unsafe { msg_send![self.window, setFrame:frame display:true animate:true] };
+        // Macroquad supplies backing pixels, AppKit expects content size in points.
+        let scale = crate::window::dpi_scale() as f64;
+        unsafe {
+            let screen: ObjcId = msg_send![self.window, screen];
+            if screen.is_null() || self.fullscreen { return; }
+            let visible: NSRect = msg_send![screen, visibleFrame];
+            let available: NSRect = msg_send![self.window, contentRectForFrameRect: visible];
+            let w = new_width as f64 / scale;
+            let h = new_height as f64 / scale;
+            let fit = (available.size.width / w).min(available.size.height / h).min(1.);
+            let size = NSSize { width: (w * fit).floor(), height: (h * fit).floor() };
+            let () = msg_send![self.window, setContentSize: size];
+            let () = msg_send![self.window, center];
+        }
     }
     fn set_fullscreen(&mut self, fullscreen: bool) {
         if self.fullscreen != fullscreen {
@@ -108,27 +143,6 @@ impl MacosDisplay {
             }
         }
     }
-    fn clipboard_get(&mut self) -> Option<String> {
-        unsafe {
-            let pasteboard: ObjcId = msg_send![class!(NSPasteboard), generalPasteboard];
-            let content: ObjcId = msg_send![pasteboard, stringForType: NSStringPboardType];
-            let string = nsstring_to_string(content);
-            if string.is_empty() {
-                return None;
-            }
-            Some(string)
-        }
-    }
-    fn clipboard_set(&mut self, data: &str) {
-        let str: ObjcId = str_to_nsstring(data);
-        unsafe {
-            let pasteboard: ObjcId = msg_send![class!(NSPasteboard), generalPasteboard];
-            let () = msg_send![pasteboard, clearContents];
-            let arr: ObjcId = msg_send![class!(NSArray), arrayWithObject: str];
-            let () = msg_send![pasteboard, writeObjects: arr];
-        }
-    }
-
     pub fn context(&mut self) -> Option<&mut dyn EventHandler> {
         let event_handler = self.event_handler.as_deref_mut()?;
 
@@ -259,12 +273,8 @@ impl MacosDisplay {
             ShowKeyboard(..) => {
                 // Not applicable on macOS desktop
             }
-            SetImePosition { .. } => {
-                // IME position control not implemented for macOS yet
-            }
-            SetImeEnabled(..) => {
-                // IME enable/disable not implemented for macOS yet
-            }
+            SetImePosition { x, y } => self.ime.position = Some((x, y)),
+            SetImeEnabled(enabled) => self.ime.enable(enabled, self.view),
         }
     }
 }
@@ -409,9 +419,6 @@ pub fn define_cocoa_window_delegate() -> *const Class {
             // Startup: the gl_context has not yet been created.
             return;
         }
-        if let Some(event_handler) = payload.context() {
-            event_handler.window_minimized_event();
-        }
         unsafe {
             msg_send_![payload.gl_context, update];
         }
@@ -451,6 +458,9 @@ pub fn define_cocoa_window_delegate() -> *const Class {
     }
     extern "C" fn window_did_resign_key(this: &Object, _: Sel, _: ObjcId) {
         let payload = get_window_payload(this);
+        payload.primary_button = None;
+        payload.scroll = Default::default();
+        trackpad::take_magnification();
         if let Some(event_handler) = payload.context() {
             event_handler.window_minimized_event();
         }
@@ -571,10 +581,16 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) {
         }
     }
     extern "C" fn mouse_down(this: &Object, _sel: Sel, event: ObjcId) {
-        fire_mouse_event(this, event, true, MouseButton::Left);
+        let mods = get_event_key_modifier(event);
+        let button = trackpad::button(mods.ctrl, mods.logo);
+        get_window_payload(this).primary_button = Some(button);
+        fire_mouse_event(this, event, true, button);
     }
     extern "C" fn mouse_up(this: &Object, _sel: Sel, event: ObjcId) {
-        fire_mouse_event(this, event, false, MouseButton::Left);
+        // Release the button chosen at press time, even if Command was released first.
+        if let Some(button) = get_window_payload(this).primary_button.take() {
+            fire_mouse_event(this, event, false, button);
+        }
     }
     extern "C" fn right_mouse_down(this: &Object, _sel: Sel, event: ObjcId) {
         fire_mouse_event(this, event, true, MouseButton::Right);
@@ -588,13 +604,31 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) {
     extern "C" fn other_mouse_up(this: &Object, _sel: Sel, event: ObjcId) {
         fire_mouse_event(this, event, false, MouseButton::Middle);
     }
+    extern "C" fn magnify(this: &Object, _: Sel, event: ObjcId) {
+        unsafe {
+            let amount: f64 = msg_send![event, magnification];
+            trackpad::magnify(amount as f32);
+            let point: NSPoint = msg_send![event, locationInWindow];
+            let payload = get_window_payload(this);
+            let (x, y) = payload.transform_mouse_point(&point);
+            if let Some(handler) = payload.context() {
+                handler.mouse_motion_event(x, y);
+            }
+        }
+    }
     extern "C" fn scroll_wheel(this: &Object, _sel: Sel, event: ObjcId) {
         let payload = get_window_payload(this);
         unsafe {
             let mut dx: f64 = msg_send![event, scrollingDeltaX];
             let mut dy: f64 = msg_send![event, scrollingDeltaY];
 
-            if !msg_send![event, hasPreciseScrollingDeltas] {
+            let precise: BOOL = msg_send![event, hasPreciseScrollingDeltas];
+            if precise == YES {
+                let phase: u64 = msg_send![event, phase];
+                let momentum: u64 = msg_send![event, momentumPhase];
+                dy = payload.scroll.step(dy, phase & 1 != 0, momentum != 0);
+                if dy == 0.0 { return; }
+            } else {
                 dx *= 10.0;
                 dy *= 10.0;
             }
@@ -627,8 +661,11 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) {
     }
 
     extern "C" fn key_down(this: &Object, _sel: Sel, event: ObjcId) {
-        let payload = get_window_payload(this);
         let mods = get_event_key_modifier(event);
+        if !mods.logo && !mods.ctrl && ime::interpret(this, event) {
+            return;
+        }
+        let payload = get_window_payload(this);
         let repeat: bool = unsafe { msg_send!(event, isARepeat) };
         if let Some(key) = get_event_keycode(event) {
             if let Some(event_handler) = payload.context() {
@@ -636,6 +673,7 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) {
             }
         }
 
+        if mods.logo || mods.ctrl { return; }
         if let Some(character) = get_event_char(event) {
             if let Some(event_handler) = payload.context() {
                 event_handler.char_event(character, mods, repeat);
@@ -808,6 +846,7 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) {
         payload.modifiers = new_modifiers;
     }
 
+    ime::register(decl);
     decl.add_method(
         sel!(canBecomeKey),
         yes as extern "C" fn(&Object, Sel) -> BOOL,
@@ -862,6 +901,10 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) {
         other_mouse_up as extern "C" fn(&Object, Sel, ObjcId),
     );
     decl.add_method(
+        sel!(magnifyWithEvent:),
+        magnify as extern "C" fn(&Object, Sel, ObjcId),
+    );
+    decl.add_method(
         sel!(scrollWheel:),
         scroll_wheel as extern "C" fn(&Object, Sel, ObjcId),
     );
@@ -908,8 +951,8 @@ pub fn define_opengl_view_class() -> *const Class {
             }
             let current_runloop = msg_send_![class!(NSRunLoop), currentRunLoop];
             let current_mode: ObjcId = msg_send![current_runloop, currentMode];
-            // Not checking name, assuming that this is NSEventTrackingRunLoopMode
-            if current_mode != nil {
+            // Avoid re-entering the game future during a modal file panel.
+            if current_mode == NSEventTrackingRunLoopMode {
                 perform_redraw(payload, AppleGfxApi::OpenGl, true);
             }
         }
@@ -956,9 +999,9 @@ pub fn define_metal_view_class() -> *const Class {
         unsafe {
             let current_runloop = msg_send_![class!(NSRunLoop), currentRunLoop];
             let current_mode: ObjcId = msg_send![current_runloop, currentMode];
-            // Not checking name, assuming that this is NSEventTrackingRunLoopMode
+            // Avoid re-entering the game future during a modal file panel.
             // For metal backend this is nil during regular draw_rect calls
-            if current_mode != nil {
+            if current_mode == NSEventTrackingRunLoopMode {
                 perform_redraw(payload, AppleGfxApi::Metal, true);
             }
         }
@@ -982,6 +1025,16 @@ fn get_window_payload(this: &Object) -> &mut MacosDisplay {
     }
 }
 
+/// Check before constructing an MTKView, so unsupported machines can use GL.
+pub fn metal_available() -> bool {
+    unsafe {
+        let device = MTLCreateSystemDefaultDevice();
+        if device.is_null() { return false; }
+        let () = msg_send![device, release];
+        true
+    }
+}
+
 unsafe fn create_metal_view(_: &mut MacosDisplay, sample_count: i32, _: bool) -> ObjcId {
     let mtl_device_obj = MTLCreateSystemDefaultDevice();
     let view_class = define_metal_view_class();
@@ -989,6 +1042,9 @@ unsafe fn create_metal_view(_: &mut MacosDisplay, sample_count: i32, _: bool) ->
     let view: ObjcId = msg_send![view, init];
 
     let () = msg_send![view, setDevice: mtl_device_obj];
+    let () = msg_send![mtl_device_obj, release];
+    // Fishing photos read the drawable via a blit before presenting it.
+    let () = msg_send![view, setFramebufferOnly: NO];
     let () = msg_send![view, setColorPixelFormat: MTLPixelFormat::BGRA8Unorm];
     let () = msg_send![
         view,
@@ -1065,9 +1121,28 @@ unsafe fn create_opengl_view(
 struct MacosClipboard;
 impl crate::native::Clipboard for MacosClipboard {
     fn get(&mut self) -> Option<String> {
-        None
+        unsafe {
+            let pasteboard: ObjcId = msg_send![class!(NSPasteboard), generalPasteboard];
+            let content: ObjcId = msg_send![pasteboard, stringForType: NSStringPboardType];
+            if content.is_null() {
+                return None;
+            }
+            let string = nsstring_to_string(content);
+            if string.is_empty() {
+                return None;
+            }
+            Some(string)
+        }
     }
-    fn set(&mut self, _data: &str) {}
+    fn set(&mut self, data: &str) {
+        let str: ObjcId = str_to_nsstring(data);
+        unsafe {
+            let pasteboard: ObjcId = msg_send![class!(NSPasteboard), generalPasteboard];
+            let _: isize = msg_send![pasteboard, clearContents];
+            let arr: ObjcId = msg_send![class!(NSArray), arrayWithObject: str];
+            let _: BOOL = msg_send![pasteboard, writeObjects: arr];
+        }
+    }
 }
 
 struct FrameSignal {
@@ -1222,6 +1297,19 @@ unsafe fn initialize_menu_bar(ns_app: ObjcId) {
     msg_send_![menu_bar, addItem: app_menu_item];
     msg_send_![ns_app, setMainMenu: menu_bar];
 
+    // Keep editing shortcuts in the game, which knows which field has focus.
+    let _: ObjcId = msg_send![app_menu, addItemWithTitle: str_to_nsstring("隐藏潮生岛")
+        action: sel!(hide:) keyEquivalent: str_to_nsstring("h")];
+    let _: ObjcId = msg_send![app_menu, addItemWithTitle: str_to_nsstring("最小化")
+        action: sel!(performMiniaturize:) keyEquivalent: str_to_nsstring("m")];
+    let fullscreen: ObjcId = msg_send![app_menu, addItemWithTitle: str_to_nsstring("切换全屏")
+        action: sel!(toggleFullScreen:) keyEquivalent: str_to_nsstring("f")];
+    let masks = NSEventModifierFlags::NSCommandKeyMask as u64
+        | NSEventModifierFlags::NSControlKeyMask as u64;
+    let _: () = msg_send![fullscreen, setKeyEquivalentModifierMask: masks];
+    let separator: ObjcId = msg_send![class!(NSMenuItem), separatorItem];
+    let _: () = msg_send![app_menu, addItem: separator];
+
     // Add quit menu entry with shortcut command-q
     // It uses NSRunningApplication.localizedName, which will try to use the localized name,
     //  and will go through a chain of fallbacks based on what name strings are set in
@@ -1269,21 +1357,6 @@ unsafe fn perform_redraw(
         }
     }
     unsafe {
-        // reduce CPU usage hen window is in background
-        if display.occluded {
-            let now = Instant::now();
-            let framerate = 60.0;
-            let period = (1.0 / framerate * 1000.) as u64;
-
-            match Duration::from_millis(period).checked_sub(now - display.last_paint_start_time) {
-                Some(delay) => {
-                    std::thread::sleep(delay);
-                }
-                None => {
-                    display.last_paint_start_time = now;
-                }
-            }
-        }
         match apple_gfx_api {
             AppleGfxApi::OpenGl => {
                 msg_send_!(display.gl_context, flushBuffer);
@@ -1311,6 +1384,9 @@ where
     });
 
     let mut display = MacosDisplay {
+        ime: Default::default(),
+        primary_button: None,
+        scroll: Default::default(),
         view: std::ptr::null_mut(),
         window: std::ptr::null_mut(),
         gl_context: std::ptr::null_mut(),
@@ -1326,7 +1402,6 @@ where
         native_requests: rx,
         modifiers: Modifiers::default(),
         update_requested: true,
-        last_paint_start_time: Instant::now(),
     };
 
     let app_delegate_class = define_app_delegate();
@@ -1456,9 +1531,12 @@ where
     } else {
         FramePacer::new()
     };
+    let mut last_draw = Instant::now();
     let mut done = false;
     while !(done || crate::native_display().lock().unwrap().quit_ordered) {
 
+        // Our custom loop replaces NSApplication.run, including its per-frame pool.
+        let pool: ObjcId = msg_send![class!(NSAutoreleasePool), new];
         // Wait at the top for just in time rendering
         if let Some(frame_pacer) = frame_pacer.as_ref() {
             frame_pacer.wait_next_frame(Duration::from_millis(50));
@@ -1496,9 +1574,13 @@ where
             }
         }
 
-        if !conf.platform.blocking_event_loop || display.update_requested {
+        // Drain events on every display tick, even when rendering is throttled.
+        if display.update_requested || (!conf.platform.blocking_event_loop
+            && redraw_due(IDLE.get(), display.occluded, last_draw.elapsed()))
+        {
+            last_draw = Instant::now();
             perform_redraw(&mut display, conf.platform.apple_gfx_api, false);
         }
-
+        let () = msg_send![pool, drain];
     }
 }

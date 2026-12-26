@@ -18,7 +18,46 @@ fn stamp() -> String {
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
     )
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn stamp() -> String {
+    // macOS 使用当前系统时区和夏令时。只在上钩时取一次，不在绘制时重新计时。
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as libc::time_t;
+    local_stamp(now).unwrap_or_else(|| format!("UTC +{now}s"))
+}
+
+#[cfg(target_os = "macos")]
+fn local_stamp(seconds: libc::time_t) -> Option<String> {
+    let mut calendar = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: localtime_r 在成功时完整初始化调用方提供的 tm，不保留指针。
+    let t = unsafe {
+        if libc::localtime_r(&seconds, calendar.as_mut_ptr()).is_null() {
+            return None;
+        }
+        calendar.assume_init()
+    };
+    Some(format!(
+        "{:04}.{:02}.{:02}   {:02}:{:02}:{:02}",
+        t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec
+    ))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn trophy_time_matches_mac_local_calendar() {
+    for seconds in [0, 1_709_164_800, 1_720_000_000, 1_798_275_982] {
+        let date = std::process::Command::new("/bin/date")
+            .args(["-r", &seconds.to_string(), "+%Y.%m.%d   %H:%M:%S"])
+            .output()
+            .unwrap();
+        assert!(date.status.success());
+        assert_eq!(local_stamp(seconds).unwrap(), String::from_utf8(date.stdout).unwrap().trim());
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn stamp() -> String {
     format!(
         "UTC +{}s",
@@ -33,6 +72,9 @@ fn stamp() -> String {
 fn encode(frame: Image) -> ::image::ImageResult<Vec<u8>> {
     use ::image::{ColorType, ImageEncoder, codecs::png::PngEncoder};
     let (w, h) = (frame.width as u32, frame.height as u32);
+    if w == 0 || h == 0 {
+        return Err(std::io::Error::other("No drawable for photo").into());
+    }
     let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
     for row in frame.bytes.chunks_exact(w as usize * 4).rev() {
         for pixel in row.as_chunks::<4>().0 {
@@ -227,6 +269,11 @@ mod tests {
             [255, 0, 0, 0, 0, 255]
         );
     }
+    #[test]
+    fn unavailable_drawable_does_not_panic() {
+        assert!(encode(Image { width: 0, height: 0, bytes: vec![] }).is_err());
+    }
+
     #[test]
     fn duplicate_network_snapshots_only_play_once() {
         let mut g = Game::default();

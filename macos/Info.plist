@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleDisplayName</key><string>潮生岛</string>
+    <key>CFBundleName</key><string>潮生岛</string>
+    <key>CFBundleIdentifier</key><string>org.tideisle.game.macos.local</string>
+    <key>CFBundleExecutable</key><string>tideisle</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+    <key>CFBundleShortVersionString</key><string>0.0.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>TideIsleMacVersion</key><string>1.3</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>在同一局域网内创建或加入潮生岛游戏房间，与好友一起游玩。</string>
+    <key>NSHumanReadableCopyright</key><string>黑山大叔 · Tide Isle · GPL-3.0-only</string>
+</dict>
+</plist>
