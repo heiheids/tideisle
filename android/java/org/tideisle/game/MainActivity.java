@@ -14,14 +14,80 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import quad_native.QuadNative;
 
 /** UI 线程负责窗口和 IME；EGL、音频及游戏主循环均交给 miniquad。 */
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity {
+    private static volatile File storageRoot;
     // Macroquad 的 GL 上下文属于进程唯一的渲染线程。系统重建 Activity 时
     // 只替换 Surface 和 UI 回调目标，不重复启动 Rust，也不保留已销毁窗口。
     private static final NativeHost HOST = new NativeHost();
+
+    // Android/data/<包名>/files 无需存储权限，也能被多数文件管理器访问。
+    static File storageRoot(Activity activity) {
+        File root = storageRoot;
+        if (root == null) {
+            File external = activity.getExternalFilesDir(null);
+            root = external != null ? external : activity.getFilesDir();
+            storageRoot = root;
+        }
+        return root;
+    }
+
+    private static boolean copyMissing(File source, File target) {
+        if (source.isDirectory()) {
+            if (!target.exists() && !target.mkdirs()) return false;
+            File[] children = source.listFiles();
+            if (children == null) return false;
+            for (File child : children) {
+                if (!copyMissing(child, new File(target, child.getName()))) return false;
+            }
+            return true;
+        }
+        if (!source.isFile() || target.exists()) return true;
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) return false;
+        File temp = new File(target.getPath() + ".migrating");
+        try (InputStream in = new FileInputStream(source);
+             OutputStream out = new FileOutputStream(temp)) {
+            byte[] buffer = new byte[32768];
+            for (int n; (n = in.read(buffer)) != -1;) out.write(buffer, 0, n);
+        } catch (IOException error) {
+            temp.delete();
+            return false;
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete();
+            return false;
+        }
+        target.setLastModified(source.lastModified());
+        return true;
+    }
+
+    // 旧版本把存档放在应用私有目录；首次升级时复制到外部目录，保留旧文件作为回退。
+    private void migrateStorage(File target) {
+        File internal = getFilesDir();
+        if (internal.equals(target)) return;
+        File marker = new File(target, ".storage-migrated");
+        if (marker.exists()) return;
+        boolean ok = true;
+        for (String name : new String[] {"Saves", "TideIsle"}) {
+            File source = new File(internal, name);
+            if (source.exists() && !copyMissing(source, new File(target, name))) ok = false;
+        }
+        if (!ok) return;
+        try {
+            if (!target.exists() && !target.mkdirs()) return;
+            if (!marker.exists()) marker.createNewFile();
+        } catch (IOException ignored) {}
+    }
     public static final class NativeHost {
         private volatile MainActivity current;
         private boolean started;
@@ -56,6 +122,29 @@ public final class MainActivity extends Activity {
                 if (!a.isDestroyed() && !a.isFinishing()) a.saveBrowser.show(new java.io.File(path), english);
             });
         }
+        public void pickSaveImport(boolean english) {
+            MainActivity a = current;
+            if (a == null) {
+                SaveBrowser.report(SaveBrowser.KIND_IMPORT, SaveBrowser.ERROR, null);
+                return;
+            }
+            a.runOnUiThread(() -> {
+                if (!a.isDestroyed() && !a.isFinishing()) a.saveBrowser.pickImport(english);
+                else SaveBrowser.report(SaveBrowser.KIND_IMPORT, SaveBrowser.ERROR, null);
+            });
+        }
+        public void pickSaveExport(String source, String name, boolean english) {
+            MainActivity a = current;
+            if (a == null) {
+                SaveBrowser.report(SaveBrowser.KIND_EXPORT, SaveBrowser.ERROR, null);
+                return;
+            }
+            a.runOnUiThread(() -> {
+                if (!a.isDestroyed() && !a.isFinishing())
+                    a.saveBrowser.pickExport(new java.io.File(source), name, english);
+                else SaveBrowser.report(SaveBrowser.KIND_EXPORT, SaveBrowser.ERROR, null);
+            });
+        }
         public android.content.res.AssetManager getAssets() {
             MainActivity a = current;
             return a == null ? null : a.getAssets();
@@ -64,7 +153,7 @@ public final class MainActivity extends Activity {
     private final SaveBrowser saveBrowser = new SaveBrowser(this);
     @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SaveBrowser.EXPORT) saveBrowser.finishExport(result, data);
+        saveBrowser.onActivityResult(request, result, data);
     }
     private GameSurface game;
     private boolean fullscreen = true;
@@ -72,8 +161,10 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         // Os 没有公开的 chdir；Rust 的 quad_main 读取 HOME 并调用 set_current_dir。
+        File storage = storageRoot(this);
+        migrateStorage(storage);
         try {
-            String dir = getFilesDir().getAbsolutePath();
+            String dir = storage.getAbsolutePath();
             Os.setenv("HOME", dir, true);
             Os.setenv("LOCALAPPDATA", dir, true);
             Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
@@ -149,6 +240,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         game.detachNative();
+        // 窗口销毁时中止尚未返回的文件选择器，避免渲染线程一直等待结果。
+        QuadNative.pickerResult(-1, SaveBrowser.ERROR, null);
         // 无窗口时原生线程阻塞等待。进程存活期间允许新窗口接续本局。
         if (HOST.current == this) HOST.current = null;
         super.onDestroy();

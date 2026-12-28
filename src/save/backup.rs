@@ -1,5 +1,7 @@
 //! 整岛备份与存档列表解耦。ZIP 只带一份可恢复快照和该岛的相册，不复制本地路径。
 mod archive;
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(windows)]
 mod dialog;
 #[cfg(test)]
@@ -29,6 +31,7 @@ impl Notice {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn choose(dir: &Path, export: Option<u64>, en: bool) -> Notice {
     #[cfg(windows)]
     let path = dialog::pick(export, en);
@@ -41,6 +44,51 @@ pub fn choose(dir: &Path, export: Option<u64>, en: bool) -> Notice {
         Ok(Some(path)) => transfer(dir, export, &path).unwrap_or(Notice::FileError),
         Ok(None) => Notice::Cancelled,
         Err(_) => Notice::FileError,
+    }
+}
+
+// Android 通过系统文档选择器异步传输；返回 Some 表示已立即得出结果，None 表示等待回调。
+#[cfg(target_os = "android")]
+pub fn start_android(dir: &Path, export: Option<u64>, en: bool) -> Option<Notice> {
+    if let Some(id) = export {
+        let bytes = match pack_island(dir, id) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Some(Notice::Invalid),
+            Err(_) => return Some(Notice::FileError),
+        };
+        let Some(temp) = android::temp_file("export", "zip") else {
+            return Some(Notice::FileError);
+        };
+        if write_new(&temp, &bytes).is_err() {
+            let _ = fs::remove_file(&temp);
+            return Some(Notice::FileError);
+        }
+        let name = format!("TideIsle-{id}.zip");
+        if !android::start_export(temp, &name, en) {
+            return Some(Notice::FileError);
+        }
+        None
+    } else if android::start_import(en) {
+        None
+    } else {
+        Some(Notice::FileError)
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn poll_android(dir: &Path) -> Option<Notice> {
+    match android::take_reply() {
+        android::Reply::Pending => None,
+        android::Reply::Cancelled => Some(Notice::Cancelled),
+        android::Reply::Exported => Some(Notice::Exported),
+        android::Reply::Failed => Some(Notice::FileError),
+        android::Reply::Imported(path) => {
+            let result = read_archive(Path::new(&path))
+                .and_then(|bytes| import_archive(dir, &bytes))
+                .unwrap_or(Notice::FileError);
+            let _ = fs::remove_file(&path);
+            Some(result)
+        }
     }
 }
 
@@ -57,6 +105,25 @@ fn portable(d: &Island) -> bool {
         && valid(d)
 }
 
+fn pack_island(dir: &Path, id: u64) -> io::Result<Option<Vec<u8>>> {
+    let Some(d) = load(dir, id).filter(portable) else {
+        return Ok(None);
+    };
+    Ok(archive::pack_album(
+        &serde_json::to_vec(&d)?,
+        &album::folder(dir, id),
+    )?)
+}
+
+fn read_archive(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(archive::MAX_ZIP as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(not(target_os = "android"))]
 fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> {
     if !path
         .extension()
@@ -65,11 +132,7 @@ fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> 
         return Ok(Notice::Invalid);
     }
     if let Some(id) = export {
-        let Some(d) = load(dir, id).filter(portable) else {
-            return Ok(Notice::Invalid);
-        };
-        let Some(bytes) = archive::pack_album(&serde_json::to_vec(&d)?, &album::folder(dir, id))?
-        else {
+        let Some(bytes) = pack_island(dir, id)? else {
             return Ok(Notice::Invalid);
         };
         // 系统对话框已确认覆盖。先在同目录完整写入，失败时原备份不动。
@@ -81,11 +144,12 @@ fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> 
         }
         return Ok(Notice::Exported);
     }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(archive::MAX_ZIP as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    let Some(contents) = archive::unpack(&bytes) else {
+    let bytes = read_archive(path)?;
+    import_archive(dir, &bytes)
+}
+
+fn import_archive(dir: &Path, bytes: &[u8]) -> io::Result<Notice> {
+    let Some(contents) = archive::unpack(bytes) else {
         return Ok(Notice::Invalid);
     };
     let Some(mut d) = serde_json::from_slice::<Island>(&contents.json)

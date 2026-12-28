@@ -7,7 +7,8 @@ use std::{
 };
 
 pub fn folder() -> PathBuf {
-    // Windows 从快捷方式启动也以 EXE 为准。Android 的 APK 目录不可写，HOME 由 Activity 设为 filesDir。
+    // Windows 从快捷方式启动也以 EXE 为准。Android 的 APK 目录不可写，HOME 由 Activity
+    // 设为应用外部文件目录 Android/data/<包名>/files（不可用时回退内部目录）。
     #[cfg(not(target_os = "android"))]
     let base = std::env::current_exe()
         .ok()
