@@ -20,7 +20,27 @@ pub(super) fn text(g: &Game, p: Vec2, touch: bool, placing: bool) -> Option<&'st
             "More → turn off Place to tap or hold normally",
         ));
     }
+    if hand == Some(items::LEASH) {
+        return Some(match (crate::wild::leading(d), touch) {
+            (true, true) => tr("牵引中 · 长按牵着的动物松绳", "Leading · Hold the animal to release"),
+            (true, false) => tr("牵引中 · 右键牵着的动物松绳", "Leading · Right-click the animal to release"),
+            (false, true) => tr("轻点温和动物牵住 · 长按动物松绳", "Tap a gentle animal to lead · Hold to release"),
+            (false, false) => tr("左键点温和动物牵住 · 右键松绳", "Left-click a gentle animal to lead · RMB to release"),
+        });
+    }
+    if hand == Some(items::RAKE) {
+        return Some(if touch { tr("长按空耕地恢复原貌 · 有作物时先收获", "Hold an empty plot to restore it · Harvest first") }
+            else { tr("右键空耕地恢复原貌 · 有作物时先收获", "Right-click an empty plot to restore it · Harvest first") });
+    }
+    if hand == Some(items::RANCH_FENCE) {
+        return Some(if touch { tr("更多 → 放置 · 围成一圈，玩家可自由穿过", "More → Place · Close the pen; players can walk through") }
+            else { tr("Alt＋右键围成一圈 · 玩家可穿过，动物需牵引", "Alt+RMB to enclose · Players and led animals pass") });
+    }
     if !placing && p.distance(d.player) <= crate::game::REACH {
+        if hand.is_none() && industry::cable_at(&d.world, p).is_some() {
+            return Some(if touch { tr("空手开启「强化」轻点，只回收底层电缆", "Empty hand + Boost: tap to recover only the cable") }
+                else { tr("空手 Shift＋左键只回收底层电缆", "Empty hand + Shift+LMB: recover only the cable") });
+        }
         // 水分尚高时点击水面仍可寻路，提示本身不拦截移动。
         if hand.is_none() && d.water.fresh(p, d.time) {
             return Some(if items::count(&d.bag, items::CANTEEN) == 0 {

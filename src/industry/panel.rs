@@ -159,7 +159,7 @@ impl Sweep {
             return update(d, idx, c);
         }
         let Some(m) = d.world.factory.units.get(idx) else { return true };
-        if matches!(m.id, LATHE | FARM) { return update(d, idx, c); }
+        if matches!(m.id, LATHE | FARM | STORAGE) { return update(d, idx, c); }
         let p = c.pointer;
         if !p.is_finite() { self.0 = None; return false; }
         let (previous, bag) = match self.0 {
@@ -232,7 +232,13 @@ pub fn update(d: &mut Island, idx: usize, c: &Controls) -> bool {
             return false;
         }
         if let Some(i) = Grid::Bag.hit(&d.bag, p) {
-            deposit(&mut d.bag[i], m, c.right);
+            if m.id == STORAGE {
+                if c.pressed && d.bag[i].n != 0 {
+                    m.filter = Some(d.bag[i].id);
+                }
+            } else {
+                deposit(&mut d.bag[i], m, c.right);
+            }
             return false;
         }
         if let Some(i) = input_grid(m.id).hit(&m.input, p) {
@@ -245,7 +251,7 @@ pub fn update(d: &mut Island, idx: usize, c: &Controls) -> bool {
         }
     }
     match m.id {
-        STORAGE => storage::update(m, &mut d.bag, c, d.rules.creative()),
+        STORAGE => storage::update(m, c),
         LATHE => lathe::update(m, &mut d.bag, c, d.rules.creative()),
         _ => work::update(m, c),
     }
@@ -327,6 +333,8 @@ pub fn draw(d: &Island, idx: usize, u: &Ui) {
     u.text(
         if m.id == LATHE {
             u.tr("机床自动取用背包材料", "Uses inventory materials directly.")
+        } else if m.id == STORAGE {
+            u.tr("点背包物品设过滤，不消耗物品", "Tap an item to set the filter. No cost.")
         } else {
             u.gesture("右键单件 · Shift＋右键滑动整堆转移", "Right: one · Shift + right drag: stacks", "满格时整堆转移取消，可长按逐个转移", "Not enough space? Hold to move one.")
         },
@@ -366,7 +374,7 @@ pub fn draw(d: &Island, idx: usize, u: &Ui) {
     if m.id != LATHE {
         hovered = input_grid(m.id).draw(u, &m.input).or(hovered);
         hovered = output_grid(m.id).draw(u, &m.output).or(hovered);
-        if production::mechanical(m.id) {
+        if production::mechanical(m.id) && (m.id != STORAGE || m.lube.n > 0) {
             hovered = oil_grid(m.id)
                 .draw(u, std::slice::from_ref(&m.lube))
                 .or(hovered);
@@ -382,7 +390,7 @@ pub fn draw(d: &Island, idx: usize, u: &Ui) {
     } else {
         match m.id {
             LATHE => u.tr("点击列表选择配方，再制作一批。", "Click a recipe, then craft a batch."),
-            STORAGE => u.tr("修改速率后从新的间隔开始计时。", "Changing the rate starts a fresh interval."),
+            STORAGE => u.tr("过滤同时用于进箱和出箱；修改速率后重新计时。", "Filters apply both ways. Changing the rate restarts the timer."),
             CABLE | ROAD => u.tr("点击上方旋转按钮更改朝向。", "Use Rotate to change direction."),
             _ => u.gesture("点击背包放入，点击设备槽取回    /    左键整堆    ·    右键单件", "Click inventory to deposit or machine to withdraw    /    Left: stack    ·    Right: one", "点背包放入，点设备槽取回    /    点按整堆    ·    长按单件", "Tap bag to deposit or machine to withdraw    /    Tap: stack    ·    Hold: one"),
         }.into()

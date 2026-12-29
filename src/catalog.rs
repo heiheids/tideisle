@@ -241,6 +241,10 @@ fn source(id: usize, en: bool) -> String {
         102..=221 => return crate::fishing::hint(id, en),
         238..=241 | 275..=278 => ["强力精英或首领掉落", "Powerful elite or boss drop"],
         268..=273 => ["低潮时到湿沙滩赶海", "Forage the beach at low tide"],
+        crate::items::CLAY_ORE => [
+            "用石镐以上开采，或让采矿采石机连续采掘",
+            "Mine with a stone pick or better, or let a quarry drill extract it",
+        ],
         281 => ["农民集市特供", "Farmer special"],
         282 => ["矿工集市特供", "Miner special"],
         283 => ["铁匠集市特供", "Smith special"],
@@ -334,6 +338,30 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
     }
     use crate::industry::catalog as ind;
     let info = match id {
+        crate::items::LEASH if crate::ui::touch_hints() => [
+            "选中后轻点小动物牵住，长按同一只动物松开；可牵它穿过畜牧围栏",
+            "Select, tap a small animal to lead it, hold that animal to release; can lead through ranch fences",
+        ],
+        crate::items::LEASH => [
+            "选中后左键点小动物牵住，右键松开；可牵它穿过畜牧围栏",
+            "Select, left-click a small animal to lead it, right-click to release; can lead through ranch fences",
+        ],
+        crate::items::RANCH_FENCE => [
+            "玩家可穿行；圈住动物，拴着的动物可带入，松开后不会自行走出",
+            "Players walk through freely. Encloses animals; lead one inside, and it stays after release",
+        ],
+        crate::items::CLAY_ORE => [
+            "工作台或自动合成机：1 份粘土矿制成 1 份泥土",
+            "Workbench or assembler: 1 clay ore makes 1 soil",
+        ],
+        crate::items::RAKE if crate::ui::touch_hints() => [
+            "长按没有作物的耕地，恢复成翻耕前的泥地",
+            "Hold empty tilled soil to restore it to untilled ground",
+        ],
+        crate::items::RAKE => [
+            "右键没有作物的耕地，恢复成翻耕前的泥地",
+            "Right-click empty tilled soil to restore it to untilled ground",
+        ],
         ind::BEARING => [
             "机床和机械部件 · 铁匠失败也扣料",
             "For lathes and machines · failed smith attempts cost materials",
@@ -356,11 +384,14 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
             "RMB a well or load a pump · 3 drums per well per day",
         ],
         ind::OIL => [
-            "蒸馏得燃油×8、机油×4、沥青×3，返还空桶",
-            "Distill into 8 fuel, 4 machine oil, 3 asphalt and an empty drum",
+            "蒸馏得燃油×8、机油×12、沥青×3，返还空桶",
+            "Distill into 8 fuel, 12 machine oil, 3 asphalt and an empty drum",
         ],
         ind::FUEL => ["50L · 发电 600 秒", "50L · 600 s of power"],
-        ind::LUBE => ["5L · 设备每份润滑 600 秒", "5L · 600 s of lubrication"],
+        ind::LUBE => [
+            "5L · 耗油机械设备每桶润滑 600 秒；自动化农田与储存机免机油",
+            "5L · 600 s on oil-burning machinery; automated farms and storage need no oil",
+        ],
         ind::ASPHALT => [
             "配合沙砾填海方块铺路",
             "Mix with gravel fill to craft roads",
@@ -417,16 +448,16 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
             "Route full drums, fuel and machine oil",
         ],
         ind::CABLE => [
-            "连续铺设，连接发电机与用电设备",
-            "Link generators and machines with adjacent cables",
+            "可铺在建筑与机器下方 · 空手 Shift＋左键回收电缆",
+            "Runs under machines and buildings · Shift+LMB empty-handed to recover",
         ],
         ind::CONTAINER => [
             "储存物品，配合储存机自动存取",
             "Store items · attach a storage unit for automation",
         ],
         ind::STORAGE => [
-            "背面紧贴集装箱，正面连接机器或传送带",
-            "Back against a container, front toward a machine or belt",
+            "背接集装箱，前接设备或带子 · 通电即可，点背包物品过滤",
+            "Back to container, front to device · Power only, select a bag item to filter",
         ],
         ind::ASSEMBLER => [
             "选择配方，自动合成零件和设施",

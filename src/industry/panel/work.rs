@@ -143,8 +143,8 @@ fn recipe(m: &Unit, u: &Ui, r: &Recipe) {
 fn hint(m: &Unit, u: &Ui) -> &'static str {
     match m.id {
         STILL => u.tr(
-            "每桶产燃油 8、机油 4、沥青 3，返还空桶。",
-            "Each drum yields 8 fuel, 4 oil, 3 asphalt and an empty drum.",
+            "每桶产燃油 8、机油 12、沥青 3，返还空桶。",
+            "Each drum yields 8 fuel, 12 oil, 3 asphalt and an empty drum.",
         ),
         KILN => u.tr(
             "投入木材即可烧炭，无需供电。",
@@ -175,8 +175,8 @@ fn hint(m: &Unit, u: &Ui) -> &'static str {
             "Carries full drums, fuel or machine oil in the arrow direction.",
         ),
         CABLE => u.tr(
-            "电缆四面相连。发电机和用电设备都要紧贴电缆。",
-            "Cables connect on all four sides. Both generators and machines must touch a cable.",
+            "电缆可与设施重叠，四面相连。设备紧贴或盖住线缆即可接电。",
+            "Cables connect on four sides. Place them beside or under machines.",
         ),
         ROAD => u.tr("沿道路跑动可加速。", "Run along the road to move faster."),
         _ => u.gesture("配方区滚轮切换；换方会重置进度，原料保留。", "Scroll over recipe to switch. Changing recipe resets progress but keeps materials.", "配方区滑动切换；换方会重置进度，原料保留。", "Swipe on the recipe to change it. Progress resets but materials stay."),

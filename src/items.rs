@@ -3,7 +3,11 @@ use serde::{Deserialize, Serialize};
 
 /// 半开区间 0..LIMIT 是所有能进入背包、箱子与存档的物品。
 mod homestead;
-pub const LIMIT: usize = 429;
+pub const LIMIT: usize = 433;
+pub const LEASH: usize = 429;
+pub const RANCH_FENCE: usize = 430;
+pub const CLAY_ORE: usize = 431;
+pub const RAKE: usize = 432;
 // 新物品沿用已发布编号；菜谱编号不连续，名称仍由食谱表唯一维护。
 const FRUIT: [[&str; 2]; 12] = [
     ["苹果", "Apple"],
@@ -129,12 +133,16 @@ const NAMES: [(&str, &str); 78] = [
 
 pub fn name(id: usize, en: bool) -> &'static str {
     match id {
+        LEASH => return ["拴绳", "Lead"][en as usize],
+        RANCH_FENCE => return ["畜牧围栏", "Ranch fence"][en as usize],
+        CLAY_ORE => return ["粘土矿", "Clay ore"][en as usize],
+        RAKE => return ["耙子", "Rake"][en as usize],
         367..=387 => return homestead::name(id, en),
         crate::lighting::TORCH => return if en { "Torch" } else { "火把" },
         crate::lighting::FLOAT => return if en { "Hover lantern" } else { "悬浮灯" },
         428 => return ["水壶", "Canteen"][en as usize],
         422..=427 => return crate::farm::produce::name(id, en),
-        388..LIMIT => return crate::industry::catalog::name(id, en),
+        388..=419 => return crate::industry::catalog::name(id, en),
         56 => return name(4, en),
         71..=74 => return name(id - 4, en),
         222..=291 => return crate::catalog::name(id, en),
@@ -230,7 +238,7 @@ pub fn put(b: &mut [Stack], s: Stack) -> bool {
 }
 pub const STACK_LIMIT: u32 = 500;
 pub(crate) fn stack_limit(id: usize) -> u32 {
-    if id == CANTEEN || tier(id) > 0 || crate::gear::unique(id) {
+    if matches!(id, CANTEEN | LEASH | RAKE) || tier(id) > 0 || crate::gear::unique(id) {
         1
     } else {
         STACK_LIMIT
@@ -260,6 +268,7 @@ fn insert(b: &mut [Stack], id: usize, mut n: u32, random: bool) -> bool {
     }
     let free = space_for(id);
     let start = if tier(id) > 0
+        || matches!(id, LEASH | RANCH_FENCE | RAKE)
         || fill(id)
         || crate::gear::weapon(id)
         || matches!(id,4|52..=62|67..=74|250..=267|271..=273|289..=292|353..=359|371..=383|398|402..=424)
@@ -456,6 +465,17 @@ pub fn recipes(station: usize) -> Vec<Recipe> {
     }
     homestead::append(&mut list, station);
     list.extend(crate::industry::catalog::recipes(station));
+    // 追加而不插入：保持旧工作台配方和联机索引稳定。
+    if station <= 1 {
+        list.extend([
+            Recipe { out: LEASH, n: 1, cost: vec![(25, 2)] },
+            Recipe { out: RANCH_FENCE, n: 2, cost: vec![(0, 2), (25, 1)] },
+            Recipe { out: RAKE, n: 1, cost: vec![(0, 2), (1, 2)] },
+        ]);
+    }
+    if station == 1 {
+        list.push(Recipe { out: 285, n: 1, cost: vec![(CLAY_ORE, 1)] });
+    }
     list
 }
 
@@ -671,7 +691,7 @@ mod tests {
                 }
                 // 掉落限定装备没有合成依赖，单独检查掉落表。
                 known[360..=365].fill(true);
-                for id in [331, 339, 340, 341, 342, 343, 344, 345] {
+                for id in [331, 339, 340, 341, 342, 343, 344, 345, CLAY_ORE] {
                     known[id] |= known[crate::game::minimum_tool(id)];
                 }
                 // 乘筏抵达村岛后，用收获物换金币即可向屠夫购买。

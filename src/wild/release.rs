@@ -10,6 +10,7 @@ pub(crate) fn can_release(d: &Island, id: usize, p: Vec2) -> bool {
         && d.world.distance(p) < -8.
         && !d.water.blocked(p)
         && !settlement::blocked(&d.world, p)
+        && !super::ranch::on_fence(&d.world, p)
         && !crate::village::reserved(&d.world, p)
         && d.wild
             .animals

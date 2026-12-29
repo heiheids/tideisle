@@ -143,7 +143,7 @@ fn finished(icons: &Texture2D, id: usize, p: Vec2, t: f32, tint: Color) {
 #[test]
 fn industry_tiles_match_inventory() {
     let sheet = ::image::load_from_memory(INDUSTRY).unwrap().into_rgba8();
-    assert_eq!(sheet.dimensions(), (16 * 96, 4 * 96));
+    assert_eq!(sheet.dimensions(), (16 * 96, 5 * 96));
     let mut seen = std::collections::HashSet::new();
     for (i, id) in (367..crate::items::LIMIT).enumerate() {
         let x = i as u32 % 16 * 96;

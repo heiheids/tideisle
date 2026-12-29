@@ -581,142 +581,60 @@ fn settings(d: &Island, ui: &Ui<'_>) {
 fn help(d: &Island, ui: &Ui<'_>) {
     use crate::input::Bind::*;
     let key = |a| d.settings.keys.label(a);
-    let rows = [
-        (key(Up), "移动键可在设置中修改", "Edit movement in Settings"),
-        (key(Bag), "背包与随身制作", "Bag and crafting"),
-        (key(Action), "按住拾取或收割", "Hold to gather or harvest"),
-        (
-            key(Eat),
-            "吃选中或背包悬停的食物",
-            "Eat selected or hovered food",
-        ),
-        (
-            ui.tr("右键", "Right click"),
-            "按住跟随鼠标，点目标交互",
-            "Hold to move · click to interact",
-        ),
-        (
-            ui.tr("左键", "Left click"),
-            "普攻、采集、挖坑 · Alt＋右键放置",
-            "Attack, gather, dig · Alt+RMB to build",
-        ),
-        (
-            key(Journal),
-            "鱼类图鉴 · 滚轮翻页",
-            "Fish guide · scroll pages",
-        ),
-        (
-            ui.tr("鱼竿", "Rod"),
-            "左键点水抛竿，按住收线",
-            "Click water · hold left to reel",
-        ),
-        (
-            key(Normal),
-            "普通攻击 · 弓向鼠标方向射击",
-            "Attack · bows aim at cursor",
-        ),
-        (
-            key(Heavy),
-            "武器重击技能 · 可边走边用",
-            "Weapon skill · usable on the move",
-        ),
-        (key(Map), "展开海图", "World map"),
-        (key(Save), "保存当前岛屿", "Save island"),
-        (
-            key(Chat),
-            "打开聊天 · 回车发送",
-            "Open chat · Enter to send",
-        ),
-        (
-            "Esc",
-            "取消动作、关闭界面或设置",
-            "Cancel, close or settings",
-        ),
-    ];
-    // 与桌面共用两列七行的手册布局；触屏不展示虚拟键位。
-    let rows = if crate::ui::touch_hints() {
-        [
-            (
-                ui.tr("左摇杆", "Left stick"),
-                "拖动摇杆移动角色",
-                "Drag the stick to move",
-            ),
-            (
-                ui.tr("点按", "Tap"),
-                "主操作：攻击、采集或使用工具",
-                "Attack, gather or use a tool",
-            ),
-            (
-                ui.tr("长按", "Hold"),
-                "次操作：交互、走近或拾取",
-                "Interact, walk over or pick up",
-            ),
-            (
-                ui.tr("右侧按钮", "Right buttons"),
-                "按住普攻或重击，滑动瞄准",
-                "Hold Attack or Heavy; drag to aim",
-            ),
-            (
-                ui.tr("拾取", "Gather"),
-                "按住拾取附近物品或收割作物",
-                "Hold to gather or harvest nearby",
-            ),
-            (
-                ui.tr("进食", "Eat"),
-                "在底栏选好食物再进食",
-                "Select food on the hotbar first",
-            ),
-            (
-                ui.tr("背包", "Bag"),
-                "点按移整组，长按取半或放一件",
-                "Tap: stack · Hold: take half or place one",
-            ),
-            (
-                ui.tr("更多", "More"),
-                "展开后可保存、查看帮助",
-                "Open to save or view help",
-            ),
-            (
-                ui.tr("放置", "Place"),
-                "更多中开启，按住拖动预览，松开放置",
-                "More → Place, drag to preview, release to build",
-            ),
-            (
-                ui.tr("强化", "Boost"),
-                "在更多中开启，持工具点按回收",
-                "More → Boost, tap with tool to recover",
-            ),
-            (
-                ui.tr("海图", "Chart"),
-                "更多中打开，单指拖动，双指缩放",
-                "Open via More; drag and pinch to zoom",
-            ),
-            (
-                ui.tr("标记", "Pins"),
-                "选图形后长按放置，点按编辑",
-                "Pick a shape, hold to pin, tap to edit",
-            ),
-            (
-                ui.tr("钓鱼", "Fishing"),
-                "点水抛竿，按住收线，冲刺时松开",
-                "Tap water, hold Reel, release on surges",
-            ),
-            (
-                ui.tr("图鉴", "Guide"),
-                "查看鱼类，滑动翻页",
-                "View fish; swipe to turn pages",
-            ),
-        ]
-    } else {
-        rows
+    let mut rows: Vec<(String, String, String)> = Vec::new();
+    let mut row = |k: &str, zh: &'static str, en: &'static str| {
+        rows.push((k.to_owned(), ui.tr(zh, en).to_owned(), ui.tr(zh, en).to_owned()));
     };
-    for (i, (key, zh, en)) in rows.into_iter().enumerate() {
-        let x = 172. + 474. * (i / 7) as f32;
-        let y = 188. + 52. * (i % 7) as f32;
-        ui.boxy(rect(x, y, 462., 50.), TEAL);
-        ui.boxy(rect(x + 6., y + 5., 126., 40.), PAPER);
-        ui.text(key, vec2(x + 69., y + 25.), 17, NAVY, 114.);
-        ui.text(ui.tr(zh, en), vec2(x + 296., y + 25.), 17, PAPER, 308.);
+    if crate::ui::touch_hints() {
+        row("左摇杆", "拖动移动角色", "Drag to move your hero");
+        row("点按", "攻击、采集或使用工具", "Attack, gather or use a tool");
+        row("长按", "交互、走近或取物", "Interact, walk or pick up");
+        row("普攻/重击", "不拖出自动助瞄；拖出改手瞄", "Tap/hold: assist aim · Drag: manual aim");
+        row("拾取", "按住连续拾取、收割", "Hold to gather or harvest");
+        row("进食", "吃或喝底栏选中的食物、水壶", "Eat or drink the selected hotbar item");
+        row("背包", "点按整组；长按取半或放一件", "Tap: stack · Hold: half or place one");
+        row("背包手势", "两指长按：穿戴或整组存取", "Two-finger hold: equip or move stacks");
+        row("更多", "展开取样、强化、放置、保存、帮助", "Opens Copy, Boost, Place, Save, Help");
+        row("放置", "开启后拖动预览，松手建造", "On: drag to preview, release to build");
+        row("强化", "持工具或空手点按，按对象回收", "Tap a target to recover it; hand rules vary");
+        row("潮步", "点按加速脱险，不会自动位移", "Tap for a speed and defense boost");
+        row("重击", "点按或按住放技能；可拖出手瞄", "Tap or hold for Heavy · Drag to aim");
+        row("震潮", "点按近身群攻；空放也耗冷却", "Tap for a close burst; misses cool down");
+        row("海图", "更多中打开；拖动、双指缩放", "Open via More; drag and pinch");
+        row("标记", "选图形后长按放置，点按编辑", "Pick a shape, hold to pin, tap to edit");
+        row("钓鱼", "点水抛竿，按住收线，冲刺松开", "Tap water, hold Reel, release on surges");
+        row("图鉴", "看鱼类与记录；滑动翻页", "View fish and records; swipe pages");
+        row("取消/返回", "右上取消关面板；系统返回键退出", "Cancel closes panels; system Back exits");
+    } else {
+        row(key(Up), "移动键也可在设置中重绑", "Movement is rebindable in Settings");
+        row(key(Bag), "背包、随身制作与装备", "Bag, handcraft and gear");
+        row(key(Action), "按住连续拾取或收割", "Hold to gather or harvest");
+        row(key(Eat), "吃/喝选中食物或水壶", "Eat or drink selected food or canteen");
+        row(ui.tr("右键", "Right click"), "按住跟随拖动，点目标交互", "Hold to drag-follow · click to interact");
+        row(ui.tr("左键", "Left click"), "普攻、采集、挖坑、播种", "Attack, gather, dig or sow");
+        row(key(Normal), "普攻；弓朝光标方向射", "Attack · bows shoot towards the cursor");
+        row(key(Heavy), "重击技能，可边走边放", "Heavy skill · usable while moving");
+        row(key(Tide), "潮步：短暂加速与增防", "Tide Step: brief speed and defense boost");
+        row(key(Pulse), "震潮：近身范围群攻", "Pulse: close-range area attack");
+        row(&format!("{}–{}", key(Slot1), key(Slot8)), "选快捷栏；滚轮也可切换", "Pick a hotbar slot; wheel cycles too");
+        row(key(Journal), "鱼类图鉴，滚轮翻页", "Fish guide · wheel turns pages");
+        row(ui.tr("鱼竿", "Rod"), "左键点水抛竿，按住收线", "Click water to cast · hold to reel");
+        row(ui.tr("Alt＋左键", "Alt+LMB"), "旋转围挡朝向或预览", "Rotate a barrier or your preview");
+        row(ui.tr("Alt＋右键", "Alt+RMB"), "在空地放置选中的物品", "Place the selected item on clear ground");
+        row(key(Map), "展开海图，可点小地图", "World map; click the minimap too");
+        row(key(Help), "打开本手册，随时查阅", "Open this guide at any time");
+        row(key(Save), "手动保存当前岛屿", "Save the current island");
+        row(key(Chat), "打开聊天，回车发送", "Open chat · Enter sends");
+        row("Esc", "取消动作/关界面；空闲时暂停", "Cancel or close; when idle, opens pause menu");
+    }
+    // 两列最多十行；内容升级后仍保持同一套面板尺寸。
+    for (i, (key, zh, en)) in rows.iter().enumerate() {
+        let x = 172. + 474. * (i / 10) as f32;
+        let y = 184. + 37. * (i % 10) as f32;
+        ui.boxy(rect(x, y, 462., 34.), TEAL);
+        ui.boxy(rect(x + 5., y + 3., 130., 28.), PAPER);
+        ui.text(key, vec2(x + 70., y + 17.), 16, NAVY, 122.);
+        ui.text(if ui.en { en } else { zh }, vec2(x + 298., y + 17.), 16, PAPER, 312.);
     }
     ui.boxy(rect(172., 558., 936., 92.), NAVY);
     ui.icon(26, vec2(224., 604.), 70.);

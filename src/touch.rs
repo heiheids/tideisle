@@ -82,7 +82,10 @@ impl Pad {
     pub fn prepare_hand(&mut self, hand: Option<usize>) {
         if self.last_hand != hand {
             self.cancel_placement();
-            if matches!(hand, Some(30..=32 | 34..=39)) {
+            if matches!(
+                hand,
+                Some(30..=32 | 34..=39 | crate::items::LEASH | crate::items::RAKE)
+            ) {
                 self.place = false;
             }
         }
@@ -215,7 +218,9 @@ impl Pad {
             && !c.middle_pressed
         {
             let delta = f.pos - f.start;
-            if delta.length() > 12. {
+            // 保留摇杆移动方向作为没有敌人的回退。手指拖出死区后立即切成手瞄。
+            c.auto_aim = delta.length_squared() <= 12. * 12.;
+            if !c.auto_aim {
                 self.aim = delta.normalize_or_zero();
             } else if c.axis != Vec2::ZERO {
                 self.aim = c.axis.normalize_or_zero();

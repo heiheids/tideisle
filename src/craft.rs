@@ -58,7 +58,7 @@ pub fn radius(id: usize) -> f32 {
         1 => 54.,
         2 | 3 => 45.,
         id if crate::settlement::crop(id) => crate::settlement::CELL * 0.5,
-        5 | 256..=263 => 17.,
+        id if crate::settlement::barrier(id) => 17.,
         id if fill(id) || crate::settlement::floor(id) => crate::settlement::half(id),
         12 | 325..=330 => 20.,
         _ => 24.,
@@ -170,14 +170,16 @@ impl World {
         free: bool,
         vertical: bool,
     ) -> bool {
-        // 脚本和场景初始化也只允许种下整齐的单株，不迁移旧档里的原有坐标。
-        let p =
-            if crate::settlement::crop(id) || crate::farm::tree(id) || crate::settlement::floor(id)
-            {
-                crate::settlement::snap(id, p)
-            } else {
-                p
-            };
+        // 脚本和场景初始化也使用同一格心，不迁移旧档里的原有坐标。
+        let p = if crate::settlement::crop(id)
+            || crate::farm::tree(id)
+            || crate::settlement::floor(id)
+            || id == crate::items::RANCH_FENCE
+        {
+            crate::settlement::snap(id, p)
+        } else {
+            p
+        };
         if !(if free {
             self.free_site(id, p)
         } else {

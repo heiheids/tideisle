@@ -79,7 +79,7 @@ pub struct Isle {
 /// 铁、铜、煤能在主岛用石镐开采；合金所需的锡不能锁在合金镐之后。
 pub fn required(kind: usize) -> usize {
     match kind {
-        10..=12 | 331 | 339 | 345 => 1,
+        10..=12 | 331 | 339 | 345 | crate::items::CLAY_ORE => 1,
         13..=15 | 340 | 342..=344 => 2,
         16..=17 | 341 => 3,
         _ => 0,
@@ -113,6 +113,8 @@ pub struct World {
     stones_surveyed: bool,
     #[serde(default)]
     coal_surveyed: bool,
+    #[serde(default)]
+    clay_surveyed: bool,
     pub nodes: Vec<Node>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shakes: Vec<Shake>,
@@ -331,6 +333,7 @@ impl World {
         let mut w = Self {
             stones_surveyed: false,
             coal_surveyed: false,
+            clay_surveyed: false,
             runs: [0; 15],
             legacy_rooms: 0,
             market: Default::default(),
@@ -674,7 +677,10 @@ mod tests {
         // 用直线路径检查开局材料与冶炼所需的三类矿，不能跨过水域。
         let mut counts = [0; 13];
         for node in &w.nodes {
-            if node.p.length() > 500. || (node.kind < 10 && node.p.distance(SPAWN) > 180.) {
+            if node.kind >= counts.len()
+                || node.p.length() > 500.
+                || (node.kind < 10 && node.p.distance(SPAWN) > 180.)
+            {
                 continue;
             }
             if (0..=100).all(|i| base(SPAWN.lerp(node.p, i as f32 / 100.)) < -4.) {

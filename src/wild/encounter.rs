@@ -88,6 +88,7 @@ impl Wild {
         let start = self.animals.len();
         for g in &room.plan.guards {
             let mut a = Beast {
+                lead: None,
                 challenge,
                 chief: super::chief::Chief::in_room(g.rank, now, room.tier()),
                 strain: None,

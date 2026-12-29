@@ -388,6 +388,7 @@ impl Peer {
                 snap: c.snap,
                 sweep: c.sweep,
                 normal: c.normal,
+                auto_aim: c.auto_aim,
                 heavy: c.heavy,
                 shift: c.shift,
                 ..Default::default()

@@ -64,7 +64,7 @@ struct Route {
 }
 
 fn due(u: &mut Unit) -> bool {
-    if u.transfer == Transfer::Off || !u.powered || u.oil <= 0. {
+    if u.transfer == Transfer::Off || !u.powered {
         return false;
     }
     // 存档和面板使用秒，计算用整数拍数，避免累计浮点误差导致长周期提早或延后。
@@ -171,7 +171,12 @@ fn deliver(units: &mut [Unit], r: Route, remaining: &mut Remaining) -> bool {
     for offset in 0..stock.len() {
         let index = (start % stock.len() + offset) % stock.len();
         let mut cargo = stock[index];
-        if cargo.n == 0 || (src.id == PIPE || dst.id == PIPE) && !liquid(cargo.id) {
+        if cargo.n == 0
+            || r.storage
+                .and_then(|i| units[i].filter)
+                .is_some_and(|id| id != cargo.id)
+            || (src.id == PIPE || dst.id == PIPE) && !liquid(cargo.id)
+        {
             continue;
         }
         if machine(dst.id) {

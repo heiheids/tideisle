@@ -80,6 +80,29 @@ fn three_fingers_can_move_aim_and_gather_independently() {
     assert!(!c.normal && !c.pressed);
 }
 #[test]
+fn attack_buttons_assist_until_the_finger_aims_manually() {
+    for (p, heavy) in [(vec2(1171., 534.), false), (vec2(1072., 457.), true)] {
+        let mut pad = Pad::default();
+        let tap = run(&mut pad, PLAY, 0., [t(1, Started, p), t(1, Ended, p)]);
+        assert!(tap.auto_aim && tap.heavy == heavy && tap.normal != heavy);
+        let remote: Controls = serde_json::from_slice(&serde_json::to_vec(&tap).unwrap()).unwrap();
+        assert!(remote.auto_aim);
+        assert!(!run(&mut pad, PLAY, 0.1, []).auto_aim);
+        let c = run(
+            &mut pad,
+            PLAY,
+            0.2,
+            [t(2, Started, p), t(3, Started, vec2(207., 510.))],
+        );
+        assert!(c.auto_aim && c.axis == Vec2::X);
+        assert!(run(&mut pad, PLAY, 0.4, []).auto_aim);
+        let c = run(&mut pad, PLAY, 0.5, [t(2, Moved, p - Vec2::Y * 50.)]);
+        assert!(!c.auto_aim && c.pointer.y < 375. && c.axis == Vec2::X);
+        assert!(!run(&mut pad, PLAY, 0.6, [t(2, Ended, p)]).auto_aim);
+    }
+}
+
+#[test]
 fn rapid_inventory_drag_reaches_destination_after_press() {
     let mut pad = Pad::default();
     let src = vec2(732., 146.);
@@ -199,7 +222,19 @@ fn place_previews_before_commit_and_does_not_fire_on_cancel() {
 fn switching_to_harvest_tools_exits_placement_without_disabling_recovery() {
     let mut pad = Pad::default();
     run(&mut pad, PLAY, 0., []);
-    for tool in [30, 31, 32, 34, 35, 36, 37, 38, 39] {
+    for tool in [
+        30,
+        31,
+        32,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        crate::items::LEASH,
+        crate::items::RAKE,
+    ] {
         pad.prepare_hand(Some(52));
         pad.place = true;
         pad.boost = true;

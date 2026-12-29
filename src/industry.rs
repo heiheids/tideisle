@@ -30,7 +30,8 @@ pub fn valid(w: &World) -> bool {
             let steps = if offset == 0. { 1 } else { 2 };
             for x in 0..steps {
                 for y in 0..steps {
-                    if !occupied.insert((u.p - Vec2::splat(offset)).as_ivec2() + ivec2(x, y) * 40) {
+                    let cell = (u.p - Vec2::splat(offset)).as_ivec2() + ivec2(x, y) * 40;
+                    if !occupied.insert((cell, u.id == CABLE)) {
                         return false;
                     }
                 }
@@ -42,6 +43,7 @@ pub fn valid(w: &World) -> bool {
                 production::recipes(u.id).len()
             };
             u.direction < 4
+                && u.filter.is_none_or(|id| u.id == STORAGE && id < crate::items::LIMIT)
                 && (1..=100).contains(&u.amount)
                 && (1..=7500).contains(&u.interval)
                 && u.recipe < choices.max(1)
@@ -97,6 +99,9 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "idle")]
     work_ticks: u8,
     pub transfer: Transfer,
+    /// 储存机双向共用物品编号过滤；旧档和清除过滤后放行全部。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<usize>,
     pub amount: u32,
     /// 以 200ms 为单位保存，小数点误差不会累积到 25 分钟的长周期。
     pub interval: u16,
@@ -134,6 +139,7 @@ impl Unit {
             powered: false,
             work_ticks: 0,
             transfer: Transfer::Import,
+            filter: None,
             amount: 1,
             interval: 5,
             cursor: 0,
@@ -162,10 +168,11 @@ pub fn overlap(w: &World, p: Vec2, half: f32) -> bool {
     w.factory
         .units
         .iter()
-        .any(|s| (s.p - p).abs().max_element() < s.half() + half)
+        .any(|s| s.id != CABLE && (s.p - p).abs().max_element() < s.half() + half)
         || resources::overlap(w, p, half)
 }
 pub fn draw(d: &Island, o: Vec2, u: &Ui, t: f32, crops: &Texture2D) {
+    paint::draw_cables(d, o);
     resources::draw(d, o, t);
     paint::draw(d, o, u, t, crops);
 }

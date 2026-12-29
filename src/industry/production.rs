@@ -17,10 +17,36 @@ pub(super) fn recipes(id: usize) -> &'static [Recipe] {
         t[KILN] = vec![one(CHARCOAL, 6, &[(0, 4)])];
         t[PUMP] = vec![one(OIL, 1, &[(BARREL, 1)])];
         t[MINER] = [
-            12, 11, 13, 10, 1, 14, 15, 16, 17, 339, 340, 341, 342, 343, 344, 345,
+            12,
+            11,
+            13,
+            10,
+            1,
+            14,
+            15,
+            16,
+            17,
+            339,
+            340,
+            341,
+            342,
+            343,
+            344,
+            345,
+            items::CLAY_ORE,
         ]
         .into_iter()
-        .map(|id| one(id, match id { 1 => 6, 10 => 5, _ => 3 }, &[]))
+        .map(|id| {
+            one(
+                id,
+                match id {
+                    1 => 6,
+                    10 => 5,
+                    _ => 3,
+                },
+                &[],
+            )
+        })
         .collect();
         t[SMELTER] = items::recipes(2);
         for r in &mut t[SMELTER] {
@@ -28,8 +54,14 @@ pub(super) fn recipes(id: usize) -> &'static [Recipe] {
         }
         t[PROCESSOR] = items::recipes(3);
         // 不开放手持装备、铁匠的概率加工，亦不能由组装机绕过第一台机床。
+        // 存档按索引记录当前配方。新增的工作台制泥土配方放到整张旧表之后。
+        let mut clay = None;
         for station in [0, 1, 4] {
             for r in items::recipes(station) {
+                if r.out == 285 && r.cost == [(items::CLAY_ORE, 1)] {
+                    clay = Some(r);
+                    continue;
+                }
                 if !matches!(r.out,25|52..=55|57..=63|250..=267|279|285..=287|292|346..=359|367..=383|BEARING|GEAR..=BARREL|RUBBER|ROAD|STILL..=FARM)
                 {
                     continue;
@@ -42,6 +74,7 @@ pub(super) fn recipes(id: usize) -> &'static [Recipe] {
                 }
             }
         }
+        t[ASSEMBLER].extend(clay);
         t
     });
     TABLE.get(id).map_or(&[], Vec::as_slice)
@@ -53,7 +86,7 @@ pub(super) fn accepts(u: &Unit, id: usize) -> bool {
     capacity(u, id) > 0
 }
 pub(super) fn capacity(u: &Unit, id: usize) -> u32 {
-    if id == LUBE && mechanical(u.id) {
+    if id == LUBE && mechanical(u.id) && u.id != STORAGE {
         return items::STACK_LIMIT.saturating_sub(u.lube.n);
     }
     if (u.id == GENERATOR && id == FUEL) || (u.id == LOGGER && id == 8) {
@@ -132,7 +165,9 @@ fn process(w: &mut World, u: &mut Unit, t: f32) -> bool {
     let mut out = u.output.clone();
     let quantity = if u.id == MINER && r.out == 10 {
         // 空间不足时等到整批可以放下，不能每拍重抽直到只产出最小值。
-        if !items::fits(&out, 10, 10) { return false; }
+        if !items::fits(&out, 10, 10) {
+            return false;
+        }
         rand::gen_range(5, 11)
     } else {
         r.n
@@ -141,7 +176,7 @@ fn process(w: &mut World, u: &mut Unit, t: f32) -> bool {
         return false;
     }
     if u.id == STILL
-        && ![(LUBE, 4), (ASPHALT, 3), (BARREL, 1)]
+        && ![(LUBE, 12), (ASPHALT, 3), (BARREL, 1)]
             .into_iter()
             .all(|(id, n)| items::add(&mut out, id, n))
     {
@@ -162,7 +197,8 @@ fn process(w: &mut World, u: &mut Unit, t: f32) -> bool {
 /// 电缆按小格四连通。每个发电机只向所在的线网送电，不能隔空或通过其他机器转接。
 fn power(units: &mut [Unit]) {
     use std::collections::{HashMap, VecDeque};
-    let mut grid = HashMap::new();
+    // 背景线和地表用电器可共用格心。分层索引，不让后放的实体覆盖线网。
+    let mut grid = HashMap::<IVec2, [Option<usize>; 2]>::new();
     let mut live = VecDeque::new();
     for (i, u) in units.iter_mut().enumerate() {
         u.powered = !mechanical(u.id) && !matches!(u.id, CABLE | FARM);
@@ -182,7 +218,8 @@ fn power(units: &mut [Unit]) {
             let base = (u.p - Vec2::splat(u.half() - 20.)).as_ivec2();
             for x in 0..(u.half() as i32 / 20) {
                 for y in 0..(u.half() as i32 / 20) {
-                    grid.insert(base + ivec2(x, y) * 40, i);
+                    let cell = grid.entry(base + ivec2(x, y) * 40).or_default();
+                    cell[usize::from(u.id == CABLE)] = Some(i);
                 }
             }
         }
@@ -190,10 +227,20 @@ fn power(units: &mut [Unit]) {
     while let Some(i) = live.pop_front() {
         let origin = units[i].p.as_ivec2();
         let h = units[i].half() as i32;
-        for axis in [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y] {
-            for offset in ((20 - h)..h).step_by(40) {
-                let p = origin + axis * (h + 20) + ivec2(axis.y, axis.x) * offset;
-                let Some(&j) = grid.get(&p) else { continue };
+        // 机器覆盖的每一小格均可向同格电缆接电；不允许对角接线或设备串供。
+        let adjacent = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y]
+            .into_iter()
+            .flat_map(|axis| {
+                ((20 - h)..h)
+                    .step_by(40)
+                    .map(move |offset| origin + axis * (h + 20) + ivec2(axis.y, axis.x) * offset)
+            });
+        let under = ((20 - h)..h)
+            .step_by(40)
+            .flat_map(|x| ((20 - h)..h).step_by(40).map(move |y| origin + ivec2(x, y)));
+        for p in adjacent.chain(under) {
+            let Some(cell) = grid.get(&p) else { continue };
+            for &j in cell.iter().flatten() {
                 if units[j].powered
                     || units[j].id == GENERATOR
                     || (units[i].id == GENERATOR && units[j].id != CABLE)
@@ -226,12 +273,13 @@ pub(super) fn step(d: &mut Island) {
     power(&mut units);
     for u in &mut units {
         u.work_ticks = u.work_ticks.saturating_sub(1);
-        if u.id == STORAGE && u.powered && u.transfer != Transfer::Off {
-            refill(u);
-        }
     }
     logistics::tick(&mut units);
-    let occupied: Vec<_> = units.iter().map(|u| (u.p, u.half())).collect();
+    let occupied: Vec<_> = units
+        .iter()
+        .filter(|u| u.id != CABLE)
+        .map(|u| (u.p, u.half()))
+        .collect();
     for i in 0..units.len() {
         if !units[i].powered {
             continue;
@@ -240,13 +288,12 @@ pub(super) fn step(d: &mut Island) {
             continue;
         }
         let u = &mut units[i];
-        if matches!(u.id, GENERATOR | STORAGE) {
-            if u.id == GENERATOR {
-                u.fuel = spend(u.fuel);
-            }
-            if u.id == GENERATOR || u.transfer != Transfer::Off {
-                u.oil = spend(u.oil);
-            }
+        if u.id == STORAGE {
+            continue;
+        }
+        if u.id == GENERATOR {
+            u.fuel = spend(u.fuel);
+            u.oil = spend(u.oil);
             continue;
         }
         if u.id == FARM {

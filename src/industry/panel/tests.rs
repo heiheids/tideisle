@@ -124,7 +124,6 @@ fn machine_specific_storage_and_oil_are_independent() {
         (ASSEMBLER, 12, 4),
         (PROCESSOR, 12, 4),
         (GENERATOR, 1, 0),
-        (STORAGE, 0, 0),
     ] {
         let mut d = Island::default();
         let m = Unit::new(id, Vec2::ZERO);
@@ -148,4 +147,41 @@ fn machine_specific_storage_and_oil_are_independent() {
         update(&mut d, 0, &click(oil_grid(id).cell(0)));
         assert_eq!(items::count(&d.bag, LUBE), 500);
     }
+}
+
+#[test]
+fn storage_clicks_set_a_filter_and_old_oil_can_be_reclaimed() {
+    let mut d = Island::default();
+    let mut u = Unit::new(STORAGE, Vec2::ZERO);
+    u.oil = 42.;
+    u.lube = Stack {
+        id: LUBE,
+        n: 3,
+        ..Default::default()
+    };
+    let old = serde_json::to_value(u).unwrap();
+    assert!(old.get("filter").is_none());
+    d.world
+        .factory
+        .units
+        .push(serde_json::from_value(old).unwrap());
+    assert!(crate::industry::valid(&d.world));
+    assert_eq!(d.world.factory.units[0].filter, None);
+    d.bag[0] = Stack {
+        id: 0,
+        n: 2,
+        ..Default::default()
+    };
+    let before = d.bag.clone();
+    update(&mut d, 0, &click(Grid::Bag.cell(0)));
+    assert_eq!(d.bag, before);
+    let u: Unit =
+        serde_json::from_value(serde_json::to_value(&d.world.factory.units[0]).unwrap()).unwrap();
+    assert_eq!(u.filter, Some(0));
+    assert_eq!(production::capacity(&u, LUBE), 0);
+    update(&mut d, 0, &click(Grid::Service.cell(0)));
+    assert_eq!(items::count(&d.bag, LUBE), 3);
+    assert_eq!(d.world.factory.units[0].lube, Stack::default());
+    d.world.factory.units[0].filter = Some(items::LIMIT);
+    assert!(!crate::industry::valid(&d.world));
 }

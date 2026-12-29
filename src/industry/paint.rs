@@ -39,7 +39,7 @@ fn contacts(grid: &mut HashSet<IVec2>, s: &Unit) {
     }
 }
 
-pub(super) fn draw(d: &Island, o: Vec2, u: &Ui, t: f32, crops: &Texture2D) {
+pub(super) fn draw_cables(d: &Island, o: Vec2) {
     let units = &d.world.factory.units;
     if units.is_empty() {
         return;
@@ -50,7 +50,18 @@ pub(super) fn draw(d: &Island, o: Vec2, u: &Ui, t: f32, crops: &Texture2D) {
     for s in near.clone() {
         contacts(&mut grid, s);
     }
-    for s in near {
+    for s in near.filter(|s| s.id == CABLE) {
+        cable(s, s.p + o, &grid);
+    }
+}
+
+pub(super) fn draw(d: &Island, o: Vec2, u: &Ui, t: f32, crops: &Texture2D) {
+    let units = &d.world.factory.units;
+    if units.is_empty() {
+        return;
+    }
+    let visible = viewport::expanded(Rect::new(-120., -120., 1520., 960.));
+    for s in units.iter().filter(|s| visible.contains(s.p + o)) {
         let p = s.p + o;
         match s.id {
             ROAD => {
@@ -65,7 +76,7 @@ pub(super) fn draw(d: &Island, o: Vec2, u: &Ui, t: f32, crops: &Texture2D) {
                 super::tray::draw(s, p, u, Some(crops));
                 effects::irrigation(s, p, t);
             }
-            CABLE => cable(s, p, &grid),
+            CABLE => (),
             _ => machine(s, p, u, t),
         }
     }
@@ -74,6 +85,19 @@ pub(super) fn draw(d: &Island, o: Vec2, u: &Ui, t: f32, crops: &Texture2D) {
         let s = &units[i];
         outline(s.p + o, s.half(), 5., 0x122535);
         outline(s.p + o, s.half(), 2., 0xffe78f);
+    }
+    // 空手或持线时可定位被工厂盖住的线缆，取线不需要先拆机器。
+    let hand = d.bag[56 + d.selected];
+    if (hand.n == 0 || hand.id == CABLE)
+        && let Some(i) = super::cable_at(&d.world, u.cursor - o)
+    {
+        let s = &units[i];
+        outline(
+            s.p + o,
+            17.,
+            2.,
+            if s.powered { 0xffd760 } else { 0xcb8157 },
+        );
     }
 }
 
@@ -177,6 +201,9 @@ fn machine(s: &Unit, p: Vec2, u: &Ui, t: f32) {
                 },
             ),
         ] {
+            if s.id == STORAGE && offset != 0. {
+                continue;
+            }
             let q = a + Vec2::X * offset;
             square(q, if small { 3. } else { 4. }, 0x102732);
             square(q, if small { 2. } else { 2.5 }, color);

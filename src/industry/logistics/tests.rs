@@ -17,7 +17,6 @@ fn cargo(id: usize, n: u32) -> Stack {
 fn storage(x: i32, y: i32, direction: u8, transfer: Transfer) -> Unit {
     let mut u = unit(STORAGE, x, y, direction);
     u.powered = true;
-    u.oil = 100.;
     u.amount = 100;
     u.interval = 1;
     u.transfer = transfer;
@@ -112,7 +111,7 @@ fn pipe_skips_solid_output_and_only_moves_drums_fuel_and_lube() {
 }
 
 #[test]
-fn storage_waits_for_power_oil_and_the_exact_interval() {
+fn storage_waits_for_power_and_the_exact_interval_but_not_oil() {
     let mut line = [
         unit(CONTAINER, -60, 20, 0),
         storage(0, 0, 0, Transfer::Import),
@@ -122,10 +121,9 @@ fn storage_waits_for_power_oil_and_the_exact_interval() {
     line[2].output[0] = cargo(7, 94);
     line[1].interval = 7500;
     line[1].amount = 37;
-    for i in 0..3 {
+    for i in 0..2 {
         line[1].powered = i != 0;
-        line[1].oil = if i == 1 { 0. } else { 10. };
-        line[1].transfer = if i == 2 {
+        line[1].transfer = if i == 1 {
             Transfer::Off
         } else {
             Transfer::Import
@@ -142,6 +140,31 @@ fn storage_waits_for_power_oil_and_the_exact_interval() {
     assert_eq!(line[2].output[0].n, 57);
     assert_eq!(line[0].input[0], cargo(7, 37));
     assert_eq!(line[1].progress, 0.);
+}
+
+#[test]
+fn storage_filters_both_directions_and_coexists_with_a_wire() {
+    let mut line = [
+        unit(CONTAINER, -60, 20, 0),
+        storage(0, 0, 0, Transfer::Import),
+        unit(BELT, 40, 0, 2),
+        unit(CABLE, 40, 0, 0),
+    ];
+    line[1].filter = Some(0);
+    line[2].output[0] = cargo(1, 5);
+    tick(&mut line);
+    assert_eq!(line[2].output[0], cargo(1, 5));
+    line[1].filter = None;
+    tick(&mut line);
+    assert_eq!(line[0].input[0], cargo(1, 5));
+    line[1].transfer = Transfer::Export;
+    line[1].filter = Some(0);
+    line[2].direction = 0;
+    line[0].input[1] = cargo(0, 4);
+    tick(&mut line);
+    assert_eq!(line[2].output[0], cargo(0, 4));
+    assert_eq!(line[0].input[0], cargo(1, 5));
+    assert_eq!(line[0].input[1], Stack::default());
 }
 
 #[test]

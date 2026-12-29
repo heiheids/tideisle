@@ -8,10 +8,13 @@ use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
 pub fn resource(kind: usize) -> bool {
-    matches!(kind, 331 | 339..=345)
+    matches!(kind, 331 | 339..=345 | crate::items::CLAY_ORE)
 }
 
 pub fn color(id: usize) -> u32 {
+    if id == crate::items::CLAY_ORE {
+        return 0xde713b;
+    }
     if id == 331 {
         return 0x71dafa;
     }
@@ -89,9 +92,33 @@ mod tests {
     };
 
     #[test]
+    fn clay_is_mineable_by_stone_pick_and_regrows_in_place() {
+        use crate::{game::Game, input::Controls, items::CLAY_ORE};
+        let mut g = Game::default();
+        g.data.wild = crate::wild::Wild::quiet();
+        let p = g.data.world.nodes.iter().find(|n| n.kind == CLAY_ORE).unwrap().p;
+        g.data.player = p;
+        g.data.bag[56 + g.data.selected] = items::Stack { id: 31, n: 1, ..Default::default() };
+        let hit = Controls {
+            pointer: g.origin() + p - Vec2::Y * 28.,
+            pressed: true,
+            ..Default::default()
+        };
+        g.update(&hit, 0.05);
+        assert_eq!(g.work.as_ref().unwrap().at, p);
+        for _ in 0..30 {
+            g.update(&Controls::default(), 0.05);
+        }
+        assert_eq!(items::count(&g.data.bag, CLAY_ORE), 3);
+        assert!(g.target(p).is_none());
+        g.data.world.grow(crate::world::respawn(CLAY_ORE));
+        assert_eq!(g.data.world.nodes[g.target(p).unwrap()].kind, CLAY_ORE);
+    }
+
+    #[test]
     fn deposits_are_reachable_and_only_icebergs_yield_ice() {
         let w = World::seeded(73);
-        for id in [331, 339, 340, 341, 342, 343, 344, 345] {
+        for id in [331, 339, 340, 341, 342, 343, 344, 345, items::CLAY_ORE] {
             assert!(w.nodes.iter().any(|n| n.kind == id));
             let tool = minimum_tool(id);
             for pick in [31, 35, 38] {

@@ -46,7 +46,7 @@ fn target(d: &Island, p: Vec2) -> Option<Stack> {
         .iter()
         .filter(|n| n.cooldown <= 0.)
         .filter(|n| {
-            if (339..=345).contains(&n.kind) {
+            if matches!(n.kind, 339..=345 | items::CLAY_ORE) {
                 let v = n.p - p;
                 return v.x.abs() < 40. && (-9. ..51.).contains(&v.y);
             }
@@ -79,6 +79,7 @@ fn target(d: &Island, p: Vec2) -> Option<Stack> {
         return item(s.id);
     }
     w.fill_at(p).and_then(|i| item(w.fill_item(i)))
+        .or_else(|| industry::cable_at(w, p).and_then(|_| item(industry::catalog::CABLE)))
 }
 pub(crate) fn copy(d: &mut Island, s: Stack, full: bool) -> bool {
     if !d.rules.creative() || s.id >= items::LIMIT {
@@ -142,4 +143,11 @@ fn creative_sampler_follows_rocks_and_rubber_growth() {
         cooldown: 0.,
     });
     assert_eq!(target(&d, vec2(20., 26.)).unwrap().id, 343);
+    d.world.nodes[0].kind = items::CLAY_ORE;
+    assert_eq!(target(&d, vec2(20., 26.)).unwrap().id, items::CLAY_ORE);
+    let p = vec2(0., 40.);
+    d.world.factory.units.push(industry::Unit::new(industry::catalog::CABLE, p));
+    assert_eq!(target(&d, p).unwrap().id, items::CLAY_ORE);
+    d.world.nodes.clear();
+    assert_eq!(target(&d, p).unwrap().id, industry::catalog::CABLE);
 }
