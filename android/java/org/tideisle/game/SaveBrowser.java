@@ -97,8 +97,9 @@ final class SaveBrowser {
 
     private static void writeResultFile(File dir, long requestId, int kind, int outcome, String path) {
         if (dir == null) return;
-        File target = new File(dir, RESULT_PREFIX + requestId);
-        File temp = new File(dir, RESULT_PREFIX + requestId + ".tmp-" + System.nanoTime());
+        String name = Long.toUnsignedString(requestId);
+        File target = new File(dir, RESULT_PREFIX + name);
+        File temp = new File(dir, RESULT_PREFIX + name + ".tmp-" + System.nanoTime());
         try (FileOutputStream out = new FileOutputStream(temp);
              DataOutputStream data = new DataOutputStream(out)) {
             data.writeInt(kind);

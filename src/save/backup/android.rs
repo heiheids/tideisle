@@ -2,7 +2,7 @@
 //! 打包、解包和恢复都在工作线程完成，渲染线程只做非阻塞轮询与发起界面操作。
 use macroquad::miniquad::native::android::{
     ACTIVITY, attach_jni_env,
-    ndk_sys::{JNIEnv, jstring},
+    ndk_sys::{JNIEnv, jmethodID, jstring},
     ndk_utils,
 };
 use std::{
@@ -257,6 +257,30 @@ fn cleanup_stale() {
     }
 }
 
+unsafe fn jni_method(env: *mut JNIEnv, name: &str, sig: &str) -> io::Result<jmethodID> {
+    // SAFETY: 仅在已建立局部引用帧的 JNI 调用中使用；缺失方法时清理异常并返回错误。
+    unsafe {
+        let jni = &**env;
+        let activity = ACTIVITY;
+        if activity.is_null() {
+            return Err(io::Error::other("Android activity is not ready"));
+        }
+        let class = jni.GetObjectClass.unwrap()(env, activity);
+        if class.is_null() {
+            jni.ExceptionClear.unwrap()(env);
+            return Err(io::Error::other("Cannot resolve Android activity class"));
+        }
+        let name = std::ffi::CString::new(name).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let sig = std::ffi::CString::new(sig).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let method = jni.GetMethodID.unwrap()(env, class, name.as_ptr(), sig.as_ptr());
+        if method.is_null() {
+            jni.ExceptionClear.unwrap()(env);
+            return Err(io::Error::other("Android method not found"));
+        }
+        Ok(method)
+    }
+}
+
 unsafe fn call_import(request_id: u64, en: bool) -> io::Result<()> {
     // SAFETY: ACTIVITY 由 Activity 在 JNI 初始化时保存；PushLocalFrame 隔离本次局部引用。
     unsafe {
@@ -266,15 +290,13 @@ unsafe fn call_import(request_id: u64, en: bool) -> io::Result<()> {
             jni.ExceptionClear.unwrap()(env);
             return Err(io::ErrorKind::OutOfMemory.into());
         }
-        ndk_utils::call_void_method!(
-            env,
-            ACTIVITY,
-            "pickSaveImport",
-            "(JZ)V",
-            request_id as i64,
-            en as i32
-        );
-        let failed = jni.ExceptionCheck.unwrap()(env) != 0;
+        let method = jni_method(env, "pickSaveImport", "(JZ)V");
+        let mut failed = method.is_err();
+        if let Ok(method) = method {
+            jni.CallVoidMethod
+                .unwrap()(env, ACTIVITY, method, request_id as i64, en as i32);
+        }
+        failed |= jni.ExceptionCheck.unwrap()(env) != 0;
         if failed {
             jni.ExceptionClear.unwrap()(env);
         }
@@ -295,23 +317,26 @@ unsafe fn call_export(request_id: u64, source: &str, name: &str, en: bool) -> io
             jni.ExceptionClear.unwrap()(env);
             return Err(io::ErrorKind::OutOfMemory.into());
         }
-        let source_text: Vec<u16> = source.encode_utf16().collect();
-        let name_text: Vec<u16> = name.encode_utf16().collect();
-        let source_ref =
-            jni.NewString.unwrap()(env, source_text.as_ptr(), source_text.len() as i32);
-        let name_ref = jni.NewString.unwrap()(env, name_text.as_ptr(), name_text.len() as i32);
-        let mut failed = source_ref.is_null() || name_ref.is_null();
-        if !failed {
-            ndk_utils::call_void_method!(
-                env,
-                ACTIVITY,
-                "pickSaveExport",
-                "(JLjava/lang/String;Ljava/lang/String;Z)V",
-                request_id as i64,
-                source_ref,
-                name_ref,
-                en as i32
-            );
+        let method = jni_method(env, "pickSaveExport", "(JLjava/lang/String;Ljava/lang/String;Z)V");
+        let mut failed = method.is_err();
+        if let Ok(method) = method {
+            let source_text: Vec<u16> = source.encode_utf16().collect();
+            let name_text: Vec<u16> = name.encode_utf16().collect();
+            let source_ref =
+                jni.NewString.unwrap()(env, source_text.as_ptr(), source_text.len() as i32);
+            let name_ref = jni.NewString.unwrap()(env, name_text.as_ptr(), name_text.len() as i32);
+            failed = source_ref.is_null() || name_ref.is_null();
+            if !failed {
+                jni.CallVoidMethod.unwrap()(
+                    env,
+                    ACTIVITY,
+                    method,
+                    request_id as i64,
+                    source_ref,
+                    name_ref,
+                    en as i32,
+                );
+            }
         }
         failed |= jni.ExceptionCheck.unwrap()(env) != 0;
         if failed {
@@ -334,14 +359,12 @@ unsafe fn call_cancel(request_id: u64) -> io::Result<()> {
             jni.ExceptionClear.unwrap()(env);
             return Err(io::ErrorKind::OutOfMemory.into());
         }
-        ndk_utils::call_void_method!(
-            env,
-            ACTIVITY,
-            "cancelSaveTransfer",
-            "(J)V",
-            request_id as i64
-        );
-        let failed = jni.ExceptionCheck.unwrap()(env) != 0;
+        let method = jni_method(env, "cancelSaveTransfer", "(J)V");
+        let mut failed = method.is_err();
+        if let Ok(method) = method {
+            jni.CallVoidMethod.unwrap()(env, ACTIVITY, method, request_id as i64);
+        }
+        failed |= jni.ExceptionCheck.unwrap()(env) != 0;
         if failed {
             jni.ExceptionClear.unwrap()(env);
         }
@@ -399,9 +422,11 @@ fn spawn_import(dir: &Path, request_id: u64, path: PathBuf) -> Option<Receiver<I
 }
 
 pub(super) fn start(dir: &Path, export: Option<u64>, en: bool) -> Option<Notice> {
-    let Ok(request_id) = getrandom::u64() else {
+    let Ok(raw) = getrandom::u64() else {
         return Some(Notice::FileError);
     };
+    // 保持 Java long 为正数，避免结果文件的十进制文件名与 Rust u64 不一致。
+    let request_id = raw & i64::MAX as u64;
     if request_id == 0 {
         return Some(Notice::FileError);
     }
