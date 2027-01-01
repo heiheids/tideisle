@@ -256,14 +256,11 @@ fn source(id: usize, en: bool) -> String {
 }
 pub fn describe(s: Stack, d: &Island) -> (String, String) {
     let (title, usage) = describe_item(s, d);
-    if !crate::ui::touch_hints() {
-        return (title, usage);
-    }
-    let mobile = |s: String| match crate::ui::guide_text(&s) {
+    let localize = |s: String| match crate::ui::guide_text(&s) {
         std::borrow::Cow::Borrowed(_) => s,
         std::borrow::Cow::Owned(text) => text,
     };
-    (mobile(title), mobile(usage))
+    (localize(title), localize(usage))
 }
 
 fn describe_item(s: Stack, d: &Island) -> (String, String) {
@@ -684,6 +681,17 @@ fn describe_item(s: Stack, d: &Island) -> (String, String) {
         .collect::<Vec<_>>()
         .join(" / ");
     (title, format!("{base}    [ {mods} ]"))
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_item_hints_use_option() {
+    let mut d = Island::default();
+    for en in [false, true] {
+        d.en = en;
+        let (_, hint) = describe(Stack { id: 75, n: 1, ..Default::default() }, &d);
+        assert!(hint.contains("Option") && !hint.contains("Alt"), "{hint}");
+    }
 }
 
 #[test]

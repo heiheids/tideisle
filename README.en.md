@@ -1,6 +1,6 @@
 # Tide Isle · 潮生岛
 
-[简体中文](README.md) · English | **v0.18.34** · Windows / Android · [CC BY-NC-SA 4.0](LICENSE)
+[简体中文](README.md) · English | **v0.18.35** · Windows / Android / [macOS source build](#macos) · [CC BY-NC-SA 4.0](LICENSE)
 
 ![Island landscape in Tide Isle](assets/title.png)
 
@@ -9,6 +9,12 @@ Shake a tree for your first branch, build a workbench, then launch a raft and ch
 - **Settle in.** Grow crops, fish, cook, dig freshwater pools and reclaim land. Expand a workshop into a production line.
 - **Set sail.** Mark villages and ore deposits on your chart. Watch the seasons, tides and daylight as you prepare for a dungeon expedition.
 - **Play together.** Up to eight players including the host. Use the same game version (protocol 26) on a trusted LAN.
+
+## v0.18.35 macOS support
+
+- Build a native Mac app for Apple Silicon or a universal app for Apple Silicon and Intel. OpenGL is the default. Start with `--metal` to try Metal.
+- Supports Chinese text input, trackpad gestures, extended gamepads and system backup dialogs. See the [macOS guide](macos/README.md) for controls and save migration. Back up any `Saves` directory beside an older executable before replacing it.
+- LAN protocol remains at 26.
 
 ## v0.18.34 License changed to CC BY-NC-SA 4.0
 
@@ -108,6 +114,17 @@ cargo build --release --locked --bin tideisle
 ```
 
 Run tests with `cargo test --release --locked --bin tideisle`.
+
+### macOS
+
+Install stable Rust and the Xcode Command Line Tools, then run these commands from the repository root.
+
+```sh
+./macos/build.sh
+open "target/macos/潮生岛.app"
+```
+
+Saves live in `~/Library/Application Support/TideIsle/Saves`. OpenGL is the default. To try Metal, quit the game and run `open "target/macos/潮生岛.app" --args --metal`. See the [macOS guide (Chinese)](macos/README.md) for universal builds and DMG packaging.
 
 ### Android 7.0 and later
 

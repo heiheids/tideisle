@@ -86,12 +86,38 @@ use lobby::ResultAction;
 use macroquad::prelude::*;
 use panels::{Event, Page};
 use sound::Cue;
+#[cfg(target_os = "macos")]
+fn mac_renderer() -> miniquad::conf::AppleGfxApi {
+    use miniquad::conf::AppleGfxApi;
+    let metal = std::env::args().any(|a| a == "--metal")
+        || std::env::var("TIDEISLE_RENDERER").as_deref() == Ok("metal");
+    if metal && miniquad::native::macos::metal_available() {
+        AppleGfxApi::Metal
+    } else {
+        AppleGfxApi::OpenGl
+    }
+}
+
 fn config() -> Conf {
     Conf {
-        window_title: concat!("潮生岛  |  Tide Isle ", env!("CARGO_PKG_VERSION")).into(),
+        window_title: if cfg!(target_os = "macos") {
+            concat!("潮生岛  |  Tide Isle ", env!("CARGO_PKG_VERSION"), "  ·  macOS V1.3")
+        } else {
+            concat!("潮生岛  |  Tide Isle ", env!("CARGO_PKG_VERSION"))
+        }.into(),
         window_width: 1280,
         window_height: 720,
         window_resizable: true,
+        #[cfg(target_os = "macos")]
+        high_dpi: true,
+        #[cfg(target_os = "macos")]
+        platform: miniquad::conf::Platform {
+            apple_gfx_api: mac_renderer(),
+            ..Default::default()
+        },
+        #[cfg(target_os = "macos")]
+        icon: None,
+        #[cfg(not(target_os = "macos"))]
         icon: Some(miniquad::conf::Icon {
             small: *include_bytes!(concat!(env!("OUT_DIR"), "/icon-16.rgba")),
             medium: *include_bytes!(concat!(env!("OUT_DIR"), "/icon-32.rgba")),
@@ -206,7 +232,9 @@ async fn main() {
     let seasons = std::env::args().any(|a| a == "--season-preview");
     let trade = std::env::args().any(|a| a == "--market-preview");
     let rules_demo = std::env::args().any(|a| a == "--rules-preview");
-    let title_demo = std::env::args().any(|a| a == "--title-preview");
+    let menu_benchmark = cfg!(target_os = "macos")
+        && std::env::args().any(|a| a == "--mac-menu-benchmark");
+    let title_demo = menu_benchmark || std::env::args().any(|a| a == "--title-preview");
     let gear_demo = std::env::args().any(|a| a == "--gear-preview");
     let pose_demo = std::env::args().any(|a| a == "--pose-preview");
     let view_demo = std::env::args().any(|a| a == "--view-preview");
@@ -214,7 +242,9 @@ async fn main() {
     let cooking_demo = std::env::args().any(|a| a == "--cooking-preview");
     let ocean_demo = std::env::args().any(|a| a == "--ocean-preview");
     let festival = std::env::args().any(|a| a == "--festival-preview");
-    let preview = festival
+    // 使用同一组预览场景对照两个渲染器，跳过 PNG 编码，不接触玩家存档。
+    let benchmark = cfg!(target_os = "macos") && std::env::args().any(|a| a == "--mac-benchmark");
+    let preview = benchmark || festival
         || ocean_demo
         || cooking_demo
         || battle_demo
@@ -226,6 +256,10 @@ async fn main() {
         || trade
         || seasons
         || std::env::args().any(|a| a == "--preview");
+    #[cfg(target_os = "macos")]
+    if preview {
+        eprintln!("GPU backend = {:?}", miniquad::window::apple_gfx_api());
+    }
     let dir = save::folder();
     // 预览不能触碰玩家数据。迁移失败时不创建空角色册，以免覆盖旧身份。
     let storage_error = !preview && save::prepare(&dir).is_err();
@@ -301,8 +335,18 @@ async fn main() {
     #[cfg(target_os = "android")]
     let mut phone = mobile::Input::new();
     let mut seen = 0;
+    let mut timings = Vec::new();
+    let mut menu_frames = 0;
     rand::srand(macroquad::miniquad::date::now().to_bits());
     loop {
+        if menu_benchmark {
+            if menu_frames >= 12 {
+                timings.push(get_frame_time() * 1000.);
+            }
+            menu_frames += 1;
+        } else if benchmark && frame > 12 {
+            timings.push(get_frame_time() * 1000.);
+        }
         let dt = get_frame_time().min(0.05);
         let world_view = input::View::new().world(g.data.settings.view_range);
         let view = if preview {
@@ -322,6 +366,21 @@ async fn main() {
             && overlay.is_none()
             && g.mode.is_none()
             && !rest::active(&g.data);
+        // 单人游戏切到后台时暂停，避免角色在无人操作时持续消耗饱食和水分。
+        #[cfg(target_os = "macos")]
+        if playing && !network.active() && window_lost_focus() {
+            g.stop();
+            hub.screen = pause::Screen::Menu;
+            hub.copied = false;
+        }
+        #[cfg(target_os = "macos")]
+        miniquad::native::macos::set_idle(
+            menu_benchmark || (!preview && !network.active()
+                && (home || menu || hub.screen == pause::Screen::Menu)),
+        );
+        // 每帧消费手势，避免打开海图时重放先前在菜单里的捏合。
+        #[cfg(target_os = "macos")]
+        let pinch = macroquad::miniquad::native::macos::take_magnification();
         let typing = chat.open();
         if !preview && let Some(text) = chat.input(playing, &g.data.settings.keys) {
             network.say(&mut g, text);
@@ -1637,6 +1696,10 @@ async fn main() {
             }
         } else if big {
             atlas.typing(&mut c);
+            #[cfg(target_os = "macos")]
+            if !typing && !chat.open() && pinch != 0. {
+                atlas.pinch(&g.data, c.pointer, pinch);
+            }
             if let Some(p) = atlas.destination(&g.data, &c) {
                 let command = input::Controls {
                     teleport: Some(p),
@@ -2323,17 +2386,28 @@ async fn main() {
                 431 => Some("palace.png"),
                 _ => None,
             } {
-                get_screen_data().export_png(path)
+                if !benchmark {
+                    get_screen_data().export_png(path)
+                }
             }
-            if matches!(
+            if menu_frames == 212 || matches!(
                 frame,
                 212 | 230 | 257 | 287 | 299 | 305 | 308 | 338 | 356 | 382 | 419 | 431
             ) {
+                if !timings.is_empty() {
+                    timings.sort_by(f32::total_cmp);
+                    let n = timings.len();
+                    let avg = timings.iter().sum::<f32>() / n as f32;
+                    eprintln!("frames={n} mean_ms={avg:.2} p95_ms={:.2} fps={:.1}",
+                        timings[n * 95 / 100], 1000. / avg);
+                }
                 break;
             }
         }
         panels::keyboard::finish_frame();
         next_frame().await;
-        frame = frame.wrapping_add(1)
+        if !menu_benchmark {
+            frame = frame.wrapping_add(1)
+        }
     }
 }

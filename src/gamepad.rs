@@ -6,6 +6,8 @@ use macroquad::prelude::*;
 mod android;
 #[cfg(windows)]
 mod windows;
+#[cfg(target_os = "macos")]
+mod macos;
 
 // 低 16 位与 XINPUT_GAMEPAD.wButtons、GameController.java 一致。
 const UP: u32 = 1;
@@ -38,6 +40,8 @@ struct State {
 pub struct Pad {
     #[cfg(windows)]
     device: windows::Device,
+    #[cfg(target_os = "macos")]
+    device: macos::Device,
     cursor: Option<Vec2>,
     physical: Option<Vec2>,
     playing: bool,
@@ -63,7 +67,9 @@ impl Pad {
         let state = self.device.poll();
         #[cfg(target_os = "android")]
         let state = android::poll();
-        #[cfg(not(any(windows, target_os = "android")))]
+        #[cfg(target_os = "macos")]
+        let state = self.device.poll(enabled);
+        #[cfg(not(any(windows, target_os = "android", target_os = "macos")))]
         let state = None;
         self.apply(c, playing, enabled, dt, state);
     }

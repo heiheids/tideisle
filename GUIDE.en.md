@@ -1,6 +1,6 @@
 # Tide Isle Gameplay Guide
 
-Version v0.18.34
+Version v0.18.35
 
 Tide Isle is a pixel-art survival sandbox. Build a base on the spawn island, craft tools, farm, fish, explore distant islands and dungeons, and work with other players over a local network.
 
@@ -35,7 +35,13 @@ Language, audio, display and controls are shared across worlds on this device. T
 
 Rebind movement and actions under **Menu → Settings → Key bindings**. The mouse wheel cycles hotbar slots. Clicking the minimap or the top-bar Bag, Cast/LAN and Menu buttons opens those panels too. Watch the hint above the hotbar for your selected item or hovered structure; press `H` for the full Island guide, or open **Settings → Controls** for the quick reference. Right-click a target to interact. With “Steer with RMB drag” enabled, hold the right mouse button to follow the cursor and drag to update the destination; when disabled, right-click only walks to the clicked point.
 
-### Gamepad (Windows XInput and Android standard controllers)
+### macOS
+
+Use the desktop bindings above. Option replaces Alt. Control-click or a two-finger click acts as a right click. Command-click samples a block in Creative. Scroll with two fingers to cycle slots or turn pages, and pinch to zoom the chart. Command-S saves and Command-Q saves and quits. Switching away during free play pauses single-player games.
+
+Saves are stored in `~/Library/Application Support/TideIsle/Saves`. Before replacing an old build, back up any `Saves` folder beside its executable, including inside `.app/Contents/MacOS`. See the [macOS guide](macos/README.md) for migration.
+
+### Gamepad (Windows XInput, standard Android controllers and macOS extended gamepads)
 
 Move with the left stick, move the cursor or aim with the right stick and press R3 to centre it. Both sticks move the menu cursor. A selects, gathers or holds to drag; X interacts like right-click; B/Start returns or pauses; Y opens the bag. LB/RB change hotbar slots or pages. RT attacks and LT uses Heavy; both can be held to repeat. D-pad up eats, down gathers or picks up, left applies Boost and right applies Place: Right+X places, Left+A recovers or uses the modified interaction, Right+A rotates a barrier or preview. L3 opens the chart and Select opens the Island guide. Use the keyboard or IME for text.
 

@@ -578,12 +578,14 @@ fn settings(d: &Island, ui: &Ui<'_>) {
     }
     ui.button(HELP, ui.tr("操作帮助", "Controls"), true);
 }
-fn help(d: &Island, ui: &Ui<'_>) {
+fn help_rows(d: &Island, english: bool) -> Vec<(String, &'static str)> {
     use crate::input::Bind::*;
     let key = |a| d.settings.keys.label(a);
-    let mut rows: Vec<(String, String, String)> = Vec::new();
+    let mac = cfg!(target_os = "macos");
+    let tr = |zh: &'static str, en: &'static str| if english { en } else { zh };
+    let mut rows = Vec::with_capacity(20);
     let mut row = |k: &str, zh: &'static str, en: &'static str| {
-        rows.push((k.to_owned(), ui.tr(zh, en).to_owned(), ui.tr(zh, en).to_owned()));
+        rows.push((crate::ui::desktop_hint(k).into_owned(), tr(zh, en)));
     };
     if crate::ui::touch_hints() {
         row("左摇杆", "拖动移动角色", "Drag to move your hero");
@@ -610,31 +612,79 @@ fn help(d: &Island, ui: &Ui<'_>) {
         row(key(Bag), "背包、随身制作与装备", "Bag, handcraft and gear");
         row(key(Action), "按住连续拾取或收割", "Hold to gather or harvest");
         row(key(Eat), "吃/喝选中食物或水壶", "Eat or drink selected food or canteen");
-        row(ui.tr("右键", "Right click"), "按住跟随拖动，点目标交互", "Hold to drag-follow · click to interact");
-        row(ui.tr("左键", "Left click"), "普攻、采集、挖坑、播种", "Attack, gather, dig or sow");
+        if mac {
+            row(tr("右键", "Right click"), "双指或 Ctrl 点按交互，按住跟随", "Two-finger or Ctrl-click · hold to follow");
+        } else {
+            row(tr("右键", "Right click"), "按住跟随拖动，点目标交互", "Hold to drag-follow · click to interact");
+        }
+        if mac && d.rules.creative() {
+            row(tr("左键", "Left click"), "普攻、采集、挖坑、播种 · Cmd＋点按取样", "Attack, gather, dig, sow · Cmd+click to copy");
+        } else {
+            row(tr("左键", "Left click"), "普攻、采集、挖坑、播种", "Attack, gather, dig or sow");
+        }
         row(key(Normal), "普攻；弓朝光标方向射", "Attack · bows shoot towards the cursor");
         row(key(Heavy), "重击技能，可边走边放", "Heavy skill · usable while moving");
         row(key(Tide), "潮步：短暂加速与增防", "Tide Step: brief speed and defense boost");
         row(key(Pulse), "震潮：近身范围群攻", "Pulse: close-range area attack");
-        row(&format!("{}–{}", key(Slot1), key(Slot8)), "选快捷栏；滚轮也可切换", "Pick a hotbar slot; wheel cycles too");
-        row(key(Journal), "鱼类图鉴，滚轮翻页", "Fish guide · wheel turns pages");
-        row(ui.tr("鱼竿", "Rod"), "左键点水抛竿，按住收线", "Click water to cast · hold to reel");
-        row(ui.tr("Alt＋左键", "Alt+LMB"), "旋转围挡朝向或预览", "Rotate a barrier or your preview");
-        row(ui.tr("Alt＋右键", "Alt+RMB"), "在空地放置选中的物品", "Place the selected item on clear ground");
-        row(key(Map), "展开海图，可点小地图", "World map; click the minimap too");
+        if mac {
+            row(&format!("{}–{}", key(Slot1), key(Slot8)), "选快捷栏，也可双指滚动", "Pick a slot or scroll with two fingers");
+        } else {
+            row(&format!("{}–{}", key(Slot1), key(Slot8)), "选快捷栏；滚轮也可切换", "Pick a hotbar slot; wheel cycles too");
+        }
+        if mac {
+            row(key(Journal), "鱼类图鉴，双指滚动翻页", "Fish guide · two-finger scroll");
+        } else {
+            row(key(Journal), "鱼类图鉴，滚轮翻页", "Fish guide · wheel turns pages");
+        }
+        row(tr("鱼竿", "Rod"), "左键点水抛竿，按住收线", "Click water to cast · hold to reel");
+        row(tr("Alt＋左键", "Alt+LMB"), "旋转围挡朝向或预览", "Rotate a barrier or your preview");
+        row(tr("Alt＋右键", "Alt+RMB"), "在空地放置选中的物品", "Place the selected item on clear ground");
+        if mac {
+            row(key(Map), "海图 · 拖动平移，双指捏合缩放", "Chart · drag to pan, pinch to zoom");
+        } else {
+            row(key(Map), "展开海图，可点小地图", "World map; click the minimap too");
+        }
         row(key(Help), "打开本手册，随时查阅", "Open this guide at any time");
-        row(key(Save), "手动保存当前岛屿", "Save the current island");
+        if mac {
+            row(key(Save), "保存当前岛屿，也可用 Cmd＋S", "Save island · Cmd+S also works");
+        } else {
+            row(key(Save), "手动保存当前岛屿", "Save the current island");
+        }
         row(key(Chat), "打开聊天，回车发送", "Open chat · Enter sends");
         row("Esc", "取消动作/关界面；空闲时暂停", "Cancel or close; when idle, opens pause menu");
     }
+    rows
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_help_fits_and_preserves_bindings() {
+    let mut d = Island::default();
+    for en in [false, true] {
+        for mode in crate::rules::ALL {
+            d.rules = mode;
+            let rows = help_rows(&d, en);
+            assert_eq!(rows.len(), 20);
+            assert!(rows.iter().any(|(key, text)| key == d.settings.keys.label(crate::input::Bind::Save)
+                && text.contains(if en { "Cmd+S" } else { "Cmd＋S" })));
+            assert_eq!(rows.iter().filter(|(k, _)| k.contains("Option")).count(), 2);
+            assert!(rows.iter().any(|(_, t)| t.contains(if en { "pinch" } else { "捏合" })));
+            assert!(rows.iter().any(|(_, t)| t.contains(if en { "scroll" } else { "滚动" })));
+            assert_eq!(rows.iter().any(|(_, t)| t.contains(if en { "Cmd+click" } else { "Cmd＋点按" })), mode.creative());
+        }
+    }
+}
+
+fn help(d: &Island, ui: &Ui<'_>) {
+    let rows = help_rows(d, ui.en);
     // 两列最多十行；内容升级后仍保持同一套面板尺寸。
-    for (i, (key, zh, en)) in rows.iter().enumerate() {
+    for (i, (key, text)) in rows.iter().enumerate() {
         let x = 172. + 474. * (i / 10) as f32;
         let y = 184. + 37. * (i % 10) as f32;
         ui.boxy(rect(x, y, 462., 34.), TEAL);
         ui.boxy(rect(x + 5., y + 3., 130., 28.), PAPER);
         ui.text(key, vec2(x + 70., y + 17.), 16, NAVY, 122.);
-        ui.text(if ui.en { en } else { zh }, vec2(x + 298., y + 17.), 16, PAPER, 312.);
+        ui.text(text, vec2(x + 298., y + 17.), 16, PAPER, 312.);
     }
     ui.boxy(rect(172., 558., 936., 92.), NAVY);
     ui.icon(26, vec2(224., 604.), 70.);

@@ -704,6 +704,10 @@ impl QuadGl {
         let time = (miniquad::date::now() - self.start_time) as f32;
         let time = glam::vec4(time, time.sin(), time.cos(), 0.);
 
+        // Keep consecutive screen draws in tile memory. Snapshots, capture
+        // and offscreen targets must still see the previous pass completed.
+        let batch_screen = cfg!(target_os = "macos") && ctx.info().backend == Backend::Metal;
+        let mut screen_open = false;
         for (dc, bindings) in self.draw_calls[0..self.draw_calls_count]
             .iter_mut()
             .zip(self.draw_calls_bindings.iter_mut())
@@ -718,13 +722,19 @@ impl QuadGl {
                 (screen_width as u32, screen_height as u32)
             };
 
+            let shared = batch_screen && dc.render_pass.is_none()
+                && !pipeline.wants_screen_texture && !dc.capture;
+            if screen_open && !shared {
+                ctx.end_render_pass();
+                screen_open = false;
+            }
             if pipeline.wants_screen_texture {
                 self.state.snapshotter.snapshot(ctx, dc.render_pass);
             }
 
             if let Some(render_pass) = dc.render_pass {
                 ctx.begin_pass(Some(render_pass), PassAction::Nothing);
-            } else {
+            } else if !screen_open {
                 ctx.begin_default_pass(PassAction::Nothing);
             }
 
@@ -785,7 +795,10 @@ impl QuadGl {
                 pipeline.uniforms_data.len(),
             );
             ctx.draw(0, dc.indices_count as i32, 1);
-            ctx.end_render_pass();
+            screen_open = shared;
+            if !shared {
+                ctx.end_render_pass();
+            }
 
             if dc.capture {
                 telemetry::track_drawcall(&pipeline.pipeline, bindings, dc.indices_count);
@@ -797,6 +810,9 @@ impl QuadGl {
             dc.indices_start = 0;
         }
 
+        if screen_open {
+            ctx.end_render_pass();
+        }
         self.draw_calls_count = 0;
         self.batch_index_buffer.clear();
         self.batch_vertex_buffer.clear();

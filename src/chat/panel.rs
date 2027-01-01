@@ -163,13 +163,14 @@ impl Chat {
         let mut bottom = b.bottom() - 10.;
         if let Some(text) = &self.draft {
             if crate::ui::touch_hints() {
-                crate::panels::keyboard::request();
                 let [_, send, cancel] = touch_buttons(b);
                 bottom = send.bottom();
                 u.button(send, u.tr("发送", "Send"), true);
                 u.button(cancel, u.tr("取消", "Cancel"), false);
             }
-            let lines = wrap(text);
+            let composing = crate::panels::keyboard::preedit(text);
+            let display = composing.as_deref().unwrap_or(text);
+            let lines = wrap(display);
             let h = (lines.len().max(1) as f32 * LINE + 12.).max(if crate::ui::touch_hints() {
                 68.
             } else {
@@ -183,7 +184,7 @@ impl Chat {
                 caret.y = top + (i as f32 + 0.5) * LINE;
                 caret.x = label(u, line, x + 11., caret.y, PAPER);
             }
-            if text.is_empty() {
+            if display.is_empty() {
                 label(
                     u,
                     u.tr("输入消息…", "Type a message…"),
@@ -192,14 +193,10 @@ impl Chat {
                     MINT,
                 );
             }
-            if get_time().fract() < 0.65 {
+            if composing.is_none() && get_time().fract() < 0.65 {
                 draw_rectangle(caret.x + 1., caret.y - 8., 2., 16., Color::from_hex(GOLD));
             }
-            // Windows 输入法候选窗使用客户区像素，不能直接传游戏坐标。
-            let pixel = (caret - vec2(b.x, b.y)) / vec2(b.w, b.h)
-                * vec2(screen_width(), screen_height())
-                * screen_dpi_scale();
-            macroquad::miniquad::window::set_ime_position(pixel.x as i32, pixel.y as i32);
+            crate::panels::keyboard::at(caret);
             bottom -= 26.;
             backdrop(x, bottom, 25.);
             let guide = u.gesture(
@@ -239,12 +236,12 @@ impl Chat {
             let left = if self.open() { x } else { x + 99. };
             u.boxy(Rect::new(left, bottom, 245., 28.), INK);
             u.text(
-                u.gesture(
+                &crate::ui::desktop_hint(u.gesture(
                     "按住 Alt + 右键放置",
                     "Hold Alt + right-click to place",
                     "更多 → 放置，再点按目标",
                     "More → Place, then tap a spot",
-                ),
+                )),
                 vec2(left + 122., bottom + 14.),
                 15,
                 GOLD,

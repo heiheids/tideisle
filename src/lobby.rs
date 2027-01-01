@@ -180,7 +180,7 @@ impl Lobby {
         ]
         .into_iter()
         .any(is_key_down);
-        if hit(PASTE) || (ctrl && is_key_pressed(KeyCode::V)) {
+        if hit(PASTE) || (ctrl && is_key_pressed(KeyCode::V)) || crate::input::command_pressed(KeyCode::V) {
             if let Some(s) = macroquad::miniquad::window::clipboard_get() {
                 for c in s.trim().chars().take(256) {
                     self.append(c);
@@ -188,8 +188,14 @@ impl Lobby {
             }
             return Tap;
         }
-        if ctrl && is_key_pressed(KeyCode::A) {
+        if (ctrl && is_key_pressed(KeyCode::A)) || crate::input::command_pressed(KeyCode::A) {
             self.selected = true;
+            return Tap;
+        }
+        if self.focused && self.selected && crate::input::copy_selection(&self.name) {
+            if crate::input::command_pressed(KeyCode::X) {
+                self.erase();
+            }
             return Tap;
         }
         if hit(ERASE) || is_key_pressed(KeyCode::Backspace) {
@@ -307,9 +313,12 @@ impl Lobby {
                 )
             }
         } else {
-            if self.focused {
-                crate::panels::keyboard::request();
-            }
+            let composing = if self.focused {
+                let value = if self.selected { "" } else { &self.name };
+                crate::panels::keyboard::centered(font, FIELD.center(), value, 26, 350.)
+            } else {
+                None
+            };
             frame(rect(308., 220., 664., 260.), PAPER);
             portrait(people, rect(330., 242., 202., 216.), id, true, t);
             ui.label(self.tr("岛民姓名", "Islander name"), 643., 271., 23, INK);
@@ -325,20 +334,17 @@ impl Lobby {
                 if self.invalid { 0xc45542 } else { 0x317974 },
             );
             panel(FIELD, if self.selected { 0xb1ead7 } else { 0xfffcf0 });
-            let text = if self.name.is_empty() {
+            let text = if let Some(label) = &composing {
+                label.as_str()
+            } else if self.name.is_empty() {
                 self.tr("输入名字或随机生成", "Type a name or roll one")
             } else {
                 &self.name
             };
-            let size = if self.name.is_empty() { 21 } else { 26 };
-            ui.label(
-                text,
-                749.,
-                340.,
-                size,
-                if self.name.is_empty() { 0x758581 } else { INK },
-            );
-            if self.focused && !self.selected && (t * 5.).sin() > 0. {
+            let size = if self.name.is_empty() && composing.is_none() { 21 } else { 26 };
+            let tint = if self.name.is_empty() && composing.is_none() { 0x758581 } else { INK };
+            ui.fitted_label(text, 749., 340., size, tint, 350.);
+            if self.focused && composing.is_none() && !self.selected && (t * 5.).sin() > 0. {
                 let width = measure_text(&self.name, Some(font), size, 1.).width;
                 draw_rectangle(
                     if self.name.is_empty() {
@@ -385,6 +391,11 @@ impl Lobby {
                 self.tr(
                     "点按姓名框输入，最多 12 个字符，也可随机生成",
                     "Tap to enter up to 12 characters, or tap Random",
+                )
+            } else if cfg!(target_os = "macos") {
+                self.tr(
+                    "最多 12 个字符    /    Cmd + V 粘贴    /    回车确认",
+                    "Up to 12 characters    /    Cmd + V to paste    /    Return to confirm",
                 )
             } else {
                 self.tr(
@@ -471,14 +482,19 @@ struct Ui<'a> {
 }
 impl Ui<'_> {
     fn label(&self, s: &str, x: f32, y: f32, size: u16, hex: u32) {
+        self.fitted_label(s, x, y, size, hex, f32::INFINITY);
+    }
+    fn fitted_label(&self, s: &str, x: f32, y: f32, size: u16, hex: u32, width: f32) {
         let d = measure_text(s, Some(self.font), size, 1.);
+        let scale = (width / d.width.max(1.)).min(1.);
         draw_text_ex(
             s,
-            (x - d.width * 0.5).round(),
-            (y + d.offset_y * 0.5).round(),
+            (x - d.width * scale * 0.5).round(),
+            (y + d.offset_y * scale * 0.5).round(),
             TextParams {
                 font: Some(self.font),
                 font_size: size,
+                font_scale: scale,
                 color: color(hex),
                 ..Default::default()
             },

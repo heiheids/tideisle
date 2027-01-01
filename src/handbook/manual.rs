@@ -347,8 +347,8 @@ pub(super) const PAD: [[Tip; 4]; 1] = [[
         52,
         "手柄 · 移动与光标",
         "Gamepad · Move and cursor",
-        "左摇杆移动角色，右摇杆移动界面光标或战斗瞄准，按下右摇杆把光标回中；菜单中两个摇杆都可移光标。设备提供标准 XInput 或安卓手柄方向键与按键。",
-        "Left stick moves your hero; right stick moves the cursor or aims. Press R3 to centre it; both sticks move the cursor in menus. Standard XInput or Android pad buttons are used.",
+        "左摇杆移动角色，右摇杆移动界面光标或战斗瞄准，按下右摇杆把光标回中；菜单中两个摇杆都可移光标。支持 Windows XInput、安卓标准手柄和 macOS 扩展手柄。",
+        "Left stick moves your hero; right stick moves the cursor or aims. Press R3 to centre it; both sticks move the cursor in menus. Supports XInput, Android pads and macOS extended gamepads.",
     ),
     (
         60,

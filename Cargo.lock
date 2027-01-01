@@ -537,13 +537,14 @@ dependencies = [
 
 [[package]]
 name = "tideisle"
-version = "0.18.34"
+version = "0.18.35"
 dependencies = [
  "crc32fast",
  "getrandom",
  "glam",
  "hmac",
  "image",
+ "libc",
  "macroquad",
  "miniz_oxide 0.9.1",
  "serde",
