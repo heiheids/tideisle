@@ -1,7 +1,6 @@
-//! 普通石头仍是 kind=3 的天然资源。只补空岛，不改变既有资源顺序和冷却。
-//! 近海各圈和远洋分别抽取约四分之三，避免只在遥远的岛上达到总数指标。
+//! 分圈普查普通石头、煤与粘土矿。只补缺该矿的岛，不改变既有资源顺序和冷却。
 use super::{Node, OceanSeed, World};
-use crate::water::Water;
+use crate::{items::CLAY_ORE, water::Water};
 use macroquad::prelude::*;
 
 const ROCK: usize = 3;
@@ -20,6 +19,11 @@ impl World {
         if !self.coal_surveyed {
             self.supplement(seed ^ 0xa461_b3cf_59de, water, COAL);
             self.coal_surveyed = true;
+        }
+        // 与旧石头、煤矿分开标记。铺地板清除矿床后再次读档不在别处补回。
+        if !self.clay_surveyed {
+            self.supplement(seed ^ 0x1d8a_a5c1_4c41, water, CLAY_ORE);
+            self.clay_surveyed = true;
         }
     }
 
@@ -54,15 +58,19 @@ impl World {
                 .collect();
             order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
             let existing = group.len() - order.len();
-            let target = if kind == COAL {
-                (2 * group.end + 2) / 5 - (2 * group.start + 2) / 5
-            } else {
-                (3 * group.len()).div_ceil(4)
+            let target = match kind {
+                COAL => (2 * group.end + 2) / 5 - (2 * group.start + 2) / 5,
+                // 近海每圈约半数岛屿，远洋约四分之一；不改变各岛主矿。
+                CLAY_ORE => group.len().div_ceil(if group.start < 24 { 2 } else { 4 }),
+                _ => (3 * group.len()).div_ceil(4),
             };
             deficit += target.saturating_sub(existing);
             for (_, i) in order {
                 if deficit == 0 {
                     break;
+                }
+                if kind == CLAY_ORE && self.isles[i].special() == 3 {
+                    continue;
                 }
                 if let Some(p) = self.stone_site(i, &local[i], seed, water) {
                     self.nodes.push(Node {
@@ -123,6 +131,41 @@ mod tests {
             })
             .count()
     }
+    #[test]
+    fn clay_deposits_are_seeded_once_and_respect_existing_sites() {
+        let water = Water::default();
+        for seed in [0, 7, 73, 845, u64::MAX] {
+            let w = World::seeded(seed);
+            let clay = |w: &World| {
+                w.nodes.iter().filter(|n| n.kind == CLAY_ORE)
+                    .map(|n| n.p).collect::<Vec<_>>()
+            };
+            let sites = clay(&w);
+            assert_eq!(sites.len(), 106);
+            let nearby = sites.iter()
+                .filter(|&&p| w.isles[..6].iter().any(|isle| isle.distance(p) < 0.));
+            assert!(nearby.count() >= 2);
+            let mut old = serde_json::to_value(&w).unwrap();
+            old.as_object_mut().unwrap().remove("clay_surveyed");
+            let mut upgraded: World = serde_json::from_value(old).unwrap();
+            upgraded.nodes.retain(|n| n.kind != CLAY_ORE);
+            let prefix = serde_json::to_vec(&upgraded.nodes).unwrap();
+            let before = upgraded.nodes.len();
+            upgraded.seed_stones(seed, &water);
+            assert_eq!(clay(&upgraded), sites);
+            assert_eq!(serde_json::to_vec(&upgraded.nodes[..before]).unwrap(), prefix);
+            upgraded.nodes.truncate(before);
+            upgraded.clay_surveyed = false;
+            upgraded.farmland.push(sites[0]);
+            upgraded.seed_stones(seed, &water);
+            assert!(clay(&upgraded).iter().all(|p| p.distance(sites[0]) >= 72.));
+            upgraded.nodes.pop();
+            let once = clay(&upgraded);
+            upgraded.seed_stones(seed, &water);
+            assert_eq!(clay(&upgraded), once);
+        }
+    }
+
     #[test]
     fn coal_coverage_and_one_time_upgrade() {
         for seed in [0, 7, 73, 845, u64::MAX] {

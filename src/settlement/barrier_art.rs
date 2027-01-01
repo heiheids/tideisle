@@ -4,7 +4,8 @@ use macroquad::prelude::*;
 
 const W: usize = 24;
 const H: usize = 40;
-const COLS: usize = 12; // 九种闭合状态，末三列为对应的门开启。
+const RANCH: usize = 12; // 0..9 为普通围挡，9..12 为打开的门。
+const COLS: usize = RANCH + 1;
 type Ramp = [u32; 6]; // 轮廓、暗面、背光、主色、亮面、反光
 const WOOD: Ramp = [0x351e28, 0x69372b, 0x945032, 0xbc713e, 0xe4a45a, 0xffdb91];
 const ROCK: Ramp = [0x282639, 0x48455b, 0x706676, 0x998d90, 0xc5b9ab, 0xf3e6c8];
@@ -204,7 +205,7 @@ const ROWS: usize = 2 + 16;
 fn corner(pixels: &mut [u8], col: usize, mask: usize, c: Ramp) {
     use super::corners::*;
     let row = 2 + mask;
-    let fence = col < 3;
+    let fence = col < 3 || col == RANCH;
     for y in 0..H {
         for x in 0..W {
             let offset = (y * W * COLS + col * W + x) * 4;
@@ -248,7 +249,7 @@ fn raster() -> Vec<u8> {
     let mut pixels = vec![0; W * COLS * H * ROWS * 4];
     for col in 0..COLS {
         let c = match col {
-            0 | 3 | 6 | 9 => WOOD,
+            0 | 3 | 6 | 9 | RANCH => WOOD,
             2 | 4 => ROCK,
             8 | 11 => ALLOY,
             _ => IRON,
@@ -259,15 +260,33 @@ fn raster() -> Vec<u8> {
             row: 0,
         };
         match col {
-            0..=2 => tile.fence(c),
+            0..=2 | RANCH => tile.fence(c),
             3..=5 => tile.wall(c),
             _ => tile.gate(c, col >= 9),
         }
         tile.row = 1;
-        tile.side(c, col < 3, col >= 6, col >= 9);
-        if col < 6 {
+        tile.side(
+            c,
+            col < 3 || col == RANCH,
+            (6..12).contains(&col),
+            (9..12).contains(&col),
+        );
+        if col < 6 || col == RANCH {
             for mask in 1..16 {
                 corner(&mut pixels, col, mask, c);
+            }
+        }
+        if col == RANCH {
+            // 和物品图标一致的青色牧场铭牌，横竖段、转角和放置预览共用。
+            for row in 0..ROWS {
+                let mut tile = Tile {
+                    pixels: &mut pixels,
+                    col,
+                    row,
+                };
+                tile.block(-4, -11, 8, 8, ALLOY);
+                tile.rect(-2, -9, 4, 4, 0x37bda3);
+                tile.rect(-1, -8, 2, 2, 0xd6fff0);
             }
         }
     }
@@ -283,6 +302,7 @@ pub fn draw_joined(id: usize, p: Vec2, row: usize, open: bool, tint: Color) {
         5 => 0,
         256..=260 => id - 255,
         261..=263 => id - 255 + if open { 3 } else { 0 },
+        crate::items::RANCH_FENCE => RANCH,
         _ => return,
     };
     thread_local! {
@@ -318,12 +338,12 @@ fn barriers_join_and_open_gates_leave_a_gap() {
     let visible = |col: usize, row: usize, x: usize, y: usize| {
         pixels[((row * H + y) * W * COLS + col * W + x) * 4 + 3] > 0
     };
-    for col in 0..9 {
+    for col in (0..9).chain([RANCH]) {
         assert!((0..H).any(|y| visible(col, 0, 2, y) && visible(col, 0, 21, y)));
         assert!((0..W).any(|x| visible(col, 1, x, 18) && visible(col, 1, x, 37)));
     }
     // 每种墙/栅栏的四个 L 角都要接到两条边，另外两侧不能有残留墙头。
-    for col in 0..6 {
+    for col in (0..6).chain([RANCH]) {
         for mask in [5, 6, 9, 10] {
             let row = 2 + mask;
             for (x, bit) in [(2, 1), (21, 2)] {

@@ -40,32 +40,47 @@ fn skill_rect(top: f32) -> Rect {
 
 fn skill_hint(d: &crate::save::Island, u: &Ui, id: usize, top: f32) {
     use crate::input::Bind::{Heavy, Normal};
+    let (state, tint) = heavy_state(d);
+    if ui::touch_hints() {
+        // 触屏选中武器后，固定显示底部两行，不让详细属性卡遮住场景和操作按钮。
+        let bar = skill_rect(top);
+        let r = Rect::new(bar.x, bar.y + 16., bar.w, 58.);
+        u.boxy(r, ui::INK);
+        let label = format!(
+            "{} · {} {}",
+            items::name(id, d.en),
+            u.tr("重击", "Heavy"),
+            state
+        );
+        u.text(&label, r.center() - vec2(0., 12.), 17, tint, r.w - 18.);
+        u.text(
+            u.tr(
+                "点按助瞄 · 滑动手瞄 · 背包收起",
+                "Tap: assist · Drag: aim · Stow in bag",
+            ),
+            r.center() + vec2(0., 12.),
+            15,
+            ui::PAPER,
+            r.w - 18.,
+        );
+        return;
+    }
     let keys = &d.settings.keys;
     let mut skill = crate::skills::attack(id, true);
     if crate::ruins::at(&d.world, d.player).is_some_and(|r| r.plan.theme.is_some()) {
         skill = skill.in_raid();
     }
     let cd = skill.cooldown(&crate::gear::Loadout::current(d));
-    let (state, tint) = heavy_state(d);
     let r = skill_rect(top);
     let row = |x, y| vec2(r.x + x, r.y + y);
     u.boxy(r, ui::INK);
-    let attack = if ui::touch_hints() {
-        u.tr("按住普攻 · 滑动瞄准", "Hold Attack · Drag to aim")
-            .to_owned()
-    } else {
-        format!(
-            "{} / {} {}",
-            u.tr("左键", "LMB"),
-            keys.label(Normal),
-            u.tr("普攻", "Attack")
-        )
-    };
-    let heavy = if ui::touch_hints() {
-        u.tr("重击", "Heavy")
-    } else {
-        keys.label(Heavy)
-    };
+    let attack = format!(
+        "{} / {} {}",
+        u.tr("左键", "LMB"),
+        keys.label(Normal),
+        u.tr("普攻", "Attack")
+    );
+    let heavy = keys.label(Heavy);
     u.text(&attack, row(79., 18.), 16, ui::PAPER, 138.);
     u.text(
         &format!("{}  {}", heavy, skill.name(d.en)),
@@ -228,7 +243,7 @@ pub fn draw_session(g: &Game, u: &Ui, world_cursor: Vec2, online: bool, placing:
                     26.,
                 )
             }
-            if r.contains(u.cursor) {
+            if r.contains(u.cursor) && !(ui::touch_hints() && crate::gear::weapon(s.id)) {
                 tip = Some((s, r))
             }
         }

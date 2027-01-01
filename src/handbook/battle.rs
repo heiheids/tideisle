@@ -5,7 +5,7 @@ const LEFT: Rect = Rect::new(741., 601., 175., 48.);
 const RIGHT: Rect = Rect::new(933., 601., 175., 48.);
 // 每页七行独立排版，不把整篇文章传给单行缩放控件。
 type PageText = [(&'static str, &'static str); 8];
-const PAGES: [PageText; 8] = [
+const PAGES: [PageText; 10] = [
     [
         ("普通攻击 · 先瞄准再出手", "Light attacks · Aim first"),
         (
@@ -230,6 +230,62 @@ const PAGES: [PageText; 8] = [
             "Extract a rune, then select new gear, the rune and a slot.",
         ),
     ],
+    [
+        ("触屏助瞄 · 点按与拖拽", "Touch aim · Tap or drag"),
+        (
+            "点按或按住普攻、重击不拖出，自动瞄准附近可见且射程内的敌人。",
+            "Tap/Hold attack, no drag: auto-aim at a visible foe in range.",
+        ),
+        (
+            "拖出约12像素改为手瞄；伤害、冷却、范围不变，无目标时随摇杆。",
+            "Drag 12 px to aim yourself; stats unchanged; no foe uses stick.",
+        ),
+        (
+            "房主检查范围与视线；拖出取消助瞄，松开再点重新索敌。",
+            "Host checks sight/range. Drag cancels assist; tap to re-aim.",
+        ),
+        ("武器回收 · 先收再拆", "Recovery · Stow, then salvage"),
+        (
+            "触屏武器只显底部紧凑栏，不挡操作；背包点快捷栏武器可无损收起。",
+            "Compact bar blocks nothing. Stow hotbar weapons intact in bag.",
+        ),
+        (
+            "背包普通武器才显示拆解；再确认返0%–30%材料、不返符石，取消不扣。",
+            "Bag arms only: Salvage. Confirm returns 0–30%, no runes.",
+        ),
+        (
+            "取消或点框外不执行；装备、饰品与批量拆解仍去铁匠，手柄见「手柄」页。",
+            "Cancel keeps it. Armor, charms, bulk salvage: use the smith.",
+        ),
+    ],
+    [
+        ("战斗成长 · 等级与装备", "Combat growth · Level & gear"),
+        (
+            "击败敌人给幸存角色经验，附近队友也各自获得；记录随角色保存。",
+            "Kills grant XP to survivors and nearby allies. Saved per hero.",
+        ),
+        (
+            "战斗等级至多12级，每级加2%攻击、1%防御；升级保留，死亡仍会掉物品。",
+            "Max Lv12: +2% power, +1% defense per level. Levels never drop.",
+        ),
+        (
+            "附近队友各自取得经验，不抢份额；挑战模式不额外增加经验。",
+            "Nearby allies earn their own XP. Challenge adds no bonus XP.",
+        ),
+        ("配装成长 · 词缀与护甲", "Gear · Affixes and armor"),
+        (
+            "品质决定随机词缀槽数；物品元素角标只代表该件，配装页显示实际生效阶数。",
+            "Grade sets slots; badges are per item. Builds shows active tiers.",
+        ),
+        (
+            "穿戴盔、甲、护腿、靴子提供护甲自动减伤，无需格挡；评价见物品或配装页。",
+            "Worn armor auto-reduces damage; there is no block button.",
+        ),
+        (
+            "符石在熔炉提取或镶嵌；镶嵌消耗符石，同件装备不能重复镶嵌同类元素。",
+            "Furnace: extract or socket runes; no duplicate elements per item.",
+        ),
+    ],
 ];
 impl Book {
     pub(super) fn battle_input(&mut self, c: &Controls) {
@@ -273,8 +329,8 @@ impl Book {
         };
         u.boxy(Rect::new(172., 192., 936., 396.), 0x205563);
         let keys = &d.settings.keys;
-        let action = [Normal, Heavy, Normal, Normal, Tide, Pulse, Heavy, Pulse][i];
         if i < 6 && !crate::ui::touch_hints() {
+            let action = [Normal, Heavy, Normal, Normal, Tide, Pulse][i];
             u.text(
                 &format!("[ {} ]", keys.label(action)),
                 vec2(1010., 226.),
@@ -318,10 +374,18 @@ impl Book {
         u.button(RETURN, u.tr("返回战斗目录", "Contents"), false);
         u.button(LEFT, u.tr("上一页", "Previous"), false);
         u.button(RIGHT, u.tr("下一页", "Next"), false);
+        let chapter = if i < PAGES.len() - 2 {
+            u.tr(TIPS[4][i / 2].1, TIPS[4][i / 2].2)
+        } else if i == PAGES.len() - 2 {
+            u.tr("触屏战斗与回收", "Touch combat and recovery")
+        } else {
+            u.tr("成长与配装", "Growth and builds")
+        };
         u.text(
             &format!(
                 "{}   ·   {} / {}",
-                u.tr(TIPS[4][i / 2].1, TIPS[4][i / 2].2),
+                chapter,
+                // 目录的四章各两页；两张补充页接在末尾，仍显示连续的页码。
                 i + 1,
                 PAGES.len()
             ),
@@ -360,4 +424,32 @@ fn combat_directory_and_navigation() {
             assert!(zh.chars().count() <= 38 && en.len() <= 65, "{zh} {en}");
         }
     }
+}
+#[test]
+fn touch_recovery_and_growth_pages_are_reachable() {
+    assert_eq!(PAGES.len(), 10);
+    let touch = PAGES[8].iter().map(|p| p.0).collect::<String>();
+    let growth = PAGES[9].iter().map(|p| p.0).collect::<String>();
+    for word in ["助瞄", "手瞄", "紧凑", "收起", "拆解", "符石", "手柄"] {
+        assert!(touch.contains(word), "missing touch/recovery help: {word}");
+    }
+    for word in ["12级", "附近队友", "品质", "护甲", "熔炉", "符石"] {
+        assert!(growth.contains(word), "missing growth help: {word}");
+    }
+    let click = |r: Rect| Controls {
+        pressed: true,
+        pointer: r.center(),
+        ..Default::default()
+    };
+    let mut b = Book::default();
+    b.update(&click(tab(5)));
+    b.update(&click(tip(0)));
+    for _ in 0..8 {
+        b.update(&click(RIGHT));
+    }
+    assert_eq!(b.combat_detail, Some(8));
+    b.update(&click(RIGHT));
+    assert_eq!(b.combat_detail, Some(9));
+    b.update(&click(RIGHT));
+    assert_eq!(b.combat_detail, Some(0));
 }

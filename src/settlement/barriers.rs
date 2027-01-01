@@ -3,7 +3,7 @@ use super::{CELL, World, snap};
 use macroquad::prelude::*;
 
 pub fn barrier(id: usize) -> bool {
-    matches!(id, 5 | 256..=263)
+    matches!(id, 5 | 256..=263 | crate::items::RANCH_FENCE)
 }
 
 pub fn join(w: &World, raw: Vec2, grid: bool) -> Vec2 {

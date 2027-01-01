@@ -668,6 +668,8 @@ impl Art {
                         // 普通石点只掉石块，所有群系都使用出生岛的灰岩。
                         3 => self.prop(3, pos, 1.75, tint),
                         331 => outcrops::iceberg(u.icons, pos, tint),
+                        crate::items::CLAY_ORE => outcrops::clay(u.icons, pos,
+                            if menu { WHITE } else { outcrops::tint(k, p, d.player) }),
                         18.. => continue,
                         _ => self.prop(k, pos, 1.75, tint),
                     }
@@ -779,6 +781,9 @@ impl Art {
         }
 
         crate::wild::draw(d, o, u);
+        if !menu && interior.is_none() {
+            crate::wild::draw_leads(d, o);
+        }
         if let Some(r) = &interior {
             r.draw_spring(d, o, u, t);
             r.draw_vault(d, o, u, t);

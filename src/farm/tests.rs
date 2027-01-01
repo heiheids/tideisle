@@ -26,6 +26,36 @@ fn equip(g: &mut Game, id: usize) {
 }
 
 #[test]
+fn rake_restores_one_empty_cell_without_terrain_or_inventory_changes() {
+    let mut g = field();
+    let p = vec2(40., 0.);
+    let other = vec2(80., 0.);
+    let far = vec2(160., 0.);
+    let w = &mut g.data.world;
+    w.blocks_from = Some(0);
+    w.patches.push(p);
+    w.fill_materials.push((0,367));
+    w.farmland.extend([p, other, far]);
+    assert!(w.construct(4, other, 0., false));
+    equip(&mut g, items::RAKE);
+    let before = g.data.bag.clone();
+    assert!(!rake(&mut g, far));
+    assert!(!rake(&mut g, Vec2::NAN));
+    assert!(rake(&mut g, other));
+    assert_eq!(g.data.world.farmland.len(), 3);
+    let c = Controls { right: true, pointer: g.origin() + p + vec2(-19., 19.), ..Default::default() };
+    g.update(&c, 0.01);
+    assert!(!rake(&mut g, p));
+    assert!(g.data.world.farmland.contains(&other) && g.data.world.farmland.contains(&far));
+    assert_eq!(g.data.world.farmland.len(), 2);
+    assert_eq!(g.data.world.fill_item(0), 367);
+    assert_eq!(g.data.world.patches, [p]);
+    assert_eq!(g.data.bag, before);
+    assert!(g.data.world.digs.is_empty());
+    assert!(valid(&g.data.world));
+}
+
+#[test]
 fn hoe_patterns_share_preview_and_commit_checks() {
     let mut g = field();
     for (id, count) in [(384, 1), (385, 3), (386, 5), (387, 9)] {

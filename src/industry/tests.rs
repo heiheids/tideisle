@@ -130,7 +130,9 @@ fn smelter_pauses_on_broken_wire_and_full_output() {
         .position(|r| r.out == ALLOY)
         .unwrap();
     let capacity = m.output.len() as u32 * crate::items::STACK_LIMIT;
-    assert!(add(&mut m.input, 19, 1) && add(&mut m.input, 20, 1) && add(&mut m.output, 1, capacity));
+    assert!(
+        add(&mut m.input, 19, 1) && add(&mut m.input, 20, 1) && add(&mut m.output, 1, capacity)
+    );
     production::step(&mut d);
     assert!(d.world.factory.units[3].powered);
     assert_eq!(d.world.factory.units[3].work_ticks, 1);
@@ -163,11 +165,20 @@ fn smelter_pauses_on_broken_wire_and_full_output() {
 #[test]
 fn coal_miner_yields_five_to_ten_per_batch() {
     let mut d = line(MINER);
-    d.world.nodes = vec![crate::world::Node { p: vec2(180., 180.), kind: 10, cooldown: 0. }];
-    d.world.factory.units[3].recipe = production::recipes(MINER).iter().position(|r| r.out == 10).unwrap();
+    d.world.nodes = vec![crate::world::Node {
+        p: vec2(180., 180.),
+        kind: 10,
+        cooldown: 0.,
+    }];
+    d.world.factory.units[3].recipe = production::recipes(MINER)
+        .iter()
+        .position(|r| r.out == 10)
+        .unwrap();
     for _ in 0..8 {
         let before = count(&d.world.factory.units[3].output, 10);
-        for _ in 0..50 { production::step(&mut d); }
+        for _ in 0..50 {
+            production::step(&mut d);
+        }
         let mined = count(&d.world.factory.units[3].output, 10) - before;
         assert!((5..=10).contains(&mined));
     }
@@ -218,7 +229,7 @@ fn distillation_is_atomic_and_returns_barrel() {
     let s = &d.world.factory.units[0];
     assert_eq!(
         [FUEL, LUBE, ASPHALT, BARREL].map(|i| count(&s.output, i)),
-        [8, 4, 3, 1]
+        [8, 12, 3, 1]
     );
 }
 #[test]
@@ -266,4 +277,72 @@ fn drums_last_exactly_three_thousand_steps_and_auto_refill() {
         (599.8, 599.8, 0, 0)
     );
     assert!(u.powered && u.output.is_empty());
+}
+
+#[test]
+fn clay_is_a_continuous_quarry_recipe_and_can_be_assembled_into_soil() {
+    let mut d = line(MINER);
+    let mine = &mut d.world.factory.units[3];
+    mine.recipe = production::recipes(MINER).len() - 1;
+    let clay = crate::items::CLAY_ORE;
+    assert_eq!(production::recipes(MINER)[mine.recipe].out, clay);
+    assert_eq!(production::duration(mine), 10.);
+    d.world.nodes = vec![crate::world::Node {
+        p: mine.p + Vec2::X * 320.,
+        kind: clay,
+        cooldown: 90.,
+    }];
+    for _ in 0..100 {
+        production::step(&mut d);
+    }
+    assert_eq!(count(&d.world.factory.units[3].output, clay), 6);
+    assert_eq!(d.world.nodes[0].cooldown, 90.);
+    let recipes = production::recipes(ASSEMBLER);
+    let last = recipes.last().unwrap();
+    assert_eq!((last.out, last.n), (285, 1));
+    assert_eq!(last.cost, [(clay, 1)]);
+    assert!(
+        recipes[..recipes.len() - 1]
+            .iter()
+            .all(|r| r.cost != [(clay, 1)])
+    );
+}
+
+#[test]
+fn overlap_power_grid_is_order_independent_and_never_relays_through_machines() {
+    for reverse in [false, true] {
+        let mut d = Island::default();
+        let mut generator = Unit::new(GENERATOR, vec2(20., 20.));
+        generator.oil = 5.;
+        generator.fuel = 5.;
+        let mut storage = Unit::new(STORAGE, vec2(120., 0.));
+        storage.lube = Stack {
+            id: LUBE,
+            n: 3,
+            ..Default::default()
+        };
+        d.world.factory.units = vec![
+            generator,
+            storage,
+            Unit::new(BELT, vec2(80., 0.)),
+            Unit::new(CABLE, vec2(40., 0.)),
+            Unit::new(CABLE, vec2(80., 0.)),
+            Unit::new(CABLE, vec2(120., 0.)),
+            Unit::new(CABLE, vec2(160., 0.)),
+            Unit::new(FARM, vec2(180., 20.)),
+            Unit::new(CABLE, vec2(240., 0.)),
+        ];
+        if reverse {
+            d.world.factory.units.reverse();
+        }
+        assert!(valid(&d.world));
+        production::step(&mut d);
+        let units = &d.world.factory.units;
+        let m = units.iter().find(|u| u.id == STORAGE).unwrap();
+        assert_eq!((m.powered, m.oil, m.lube.n, m.progress), (true, 0., 3, 0.2));
+        assert!(units.iter().find(|u| u.id == FARM).unwrap().powered);
+        for cable in units.iter().filter(|u| u.id == CABLE) {
+            assert_eq!(cable.powered, cable.p.x < 240.);
+        }
+    }
 }

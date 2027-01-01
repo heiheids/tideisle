@@ -21,6 +21,8 @@ pub mod pulse;
 mod recoil;
 mod release;
 pub(crate) use release::{can_release, release};
+mod ranch;
+pub(crate) use ranch::{assist_target, draw_leads, lead, leading};
 mod swarm;
 mod swing;
 use crate::ruins::{self, region};
@@ -31,6 +33,8 @@ use serde::{Deserialize, Serialize};
 pub(crate) use swarm::raid_preview;
 #[derive(Clone, Serialize, Deserialize)]
 struct Beast {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lead: Option<ranch::Lead>,
     // 与实际剩余血量一起保存，避免读档、换代和切换难度重复乘算。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     challenge: bool,
@@ -74,6 +78,8 @@ struct Beast {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Wild {
     animals: Vec<Beast>,
+    #[serde(skip)]
+    pens: ranch::Pens,
     /// 岛序与上次有玩家在场的时刻。清空房间也保留记录，避免读档或换人重复刷怪。
     #[serde(default)]
     visits: Vec<(usize, f32)>,
@@ -159,7 +165,8 @@ impl Wild {
                 .count()
                 <= 128
             && self.animals.iter().all(|a| {
-                a.follow.is_none_or(follow::Follow::valid)
+                a.lead.as_ref().is_none_or(|l| l.valid(a))
+                    && a.follow.is_none_or(follow::Follow::valid)
                     && a.recoil.is_none_or(recoil::Recoil::valid)
                     && a.windup.is_none_or(|(p, t)| p.is_finite() && t.is_finite())
                     && (a.kind < 13
@@ -339,6 +346,7 @@ fn night(t: f32) -> bool {
 pub fn tick(d: &mut Island, dt: f32) -> Option<String> {
     // 房主开始本帧时固定归属。动物跨越两位玩家的中线后，下一帧才会换目标。
     if d.seat == 0 {
+        ranch::tick(d, dt);
         if !d.wild.surveyed {
             d.wild.animals.retain(|a| {
                 !hostile(a.kind) || region(a.p).is_some() || !spawn::protected(&d.world, a.p)
@@ -406,10 +414,13 @@ fn simulate(d: &mut Island, dt: f32) -> Option<String> {
         )
     };
     w.animals.retain(|a| {
-        if region(a.p).is_some() || a.owner != d.seat {
+        if region(a.p).is_some() || a.owner != d.seat || a.lead.is_some() {
             return true;
         }
         let dist = a.p.distance(d.player);
+        if !hostile(a.kind) && dist > spawn::range(a.kind) && w.pens.enclosed(a.p) {
+            return true;
+        }
         if a.rank == 2 && dist > spawn::range(a.kind) {
             return true;
         }
@@ -430,7 +441,7 @@ fn simulate(d: &mut Island, dt: f32) -> Option<String> {
     }
     let area = region(d.player);
     for (i, a) in w.animals.iter_mut().enumerate() {
-        if a.owner != d.seat || region(a.p) != area {
+        if a.owner != d.seat || region(a.p) != area || a.lead.is_some() {
             continue;
         }
         // 休眠判定优先用距离平方，避免为满图小怪计算开方或通路。
@@ -472,6 +483,7 @@ fn simulate(d: &mut Island, dt: f32) -> Option<String> {
                     let next = a.p + heading;
                     if land(next)
                         && can_move(a.p, next)
+                        && (hostile(a.kind) || ranch::clear(&d.world, a.p, next))
                         && (!hostile(a.kind) || !spawn::protected(&d.world, next))
                     {
                         a.walk(a.p.distance(next));
@@ -669,6 +681,7 @@ fn simulate(d: &mut Island, dt: f32) -> Option<String> {
             let next = a.p + step;
             if land(next)
                 && can_move(a.p, next)
+                && (hostile(a.kind) || ranch::clear(&d.world, a.p, next))
                 && (!hostile(a.kind) || !spawn::protected(&d.world, next))
             {
                 a.walk(next.distance(a.p));
@@ -965,6 +978,7 @@ pub fn preview(d: &mut Island) {
     d.wild.animals.clear();
     for (k, x, y, r) in [(10, -121., 0., 2), (11, 65., 97., 1), (12, 125., -50., 2)] {
         let mut a = Beast {
+            lead: None,
             challenge: d.challenge,
             chief: None,
             strain: None,
@@ -1116,6 +1130,7 @@ fn day_hunt_venom_night_pursuit_and_dawn() {
     d.wild.spawn = 1000.;
     d.player = spawn::test_coast(&d);
     let animal = |kind, p| Beast {
+        lead: None,
         challenge: false,
         chief: None,
         strain: None,
@@ -1226,6 +1241,7 @@ fn boss_telegraph_dodge_and_armor() {
         d.player = p;
         d.wild.spawn = 500.;
         d.wild.animals.push(Beast {
+            lead: None,
             challenge: false,
             chief: None,
             strain: None,
@@ -1290,6 +1306,7 @@ fn crafted_rolls_and_boss_loot_stay_in_tier() {
         d.bag.fill(Default::default());
         d.time += 1.;
         d.wild.animals.push(Beast {
+            lead: None,
             challenge: false,
             chief: None,
             strain: None,

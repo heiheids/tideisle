@@ -111,6 +111,33 @@ fn soil(w: &World, p: Vec2) -> bool {
             .is_none_or(|i| matches!(w.fill_item(i), 63 | 367))
 }
 
+// 耕地只是地表覆盖层。耙子只清除这层，不改下方填海材质，不发放泥土。
+fn rake_target(g: &Game, cursor: Vec2) -> Option<(usize, bool)> {
+    let d = &g.data;
+    let p = center(cursor);
+    if g.hand() != Some(crate::items::RAKE) || g.mode.is_some() || !cursor.is_finite()
+        || cursor.distance(d.player) > REACH || p.distance(d.player) > REACH
+        || crate::industry::tray::location(&d.world, p)
+    {
+        return None;
+    }
+    let i = d.world.farmland.iter().position(|&q| q == p)?;
+    let planted = d.world.built.iter().any(|s| settlement::crop(s.id) && center(s.p) == p);
+    Some((i, planted))
+}
+
+pub fn rake(g: &mut Game, cursor: Vec2) -> bool {
+    let Some((i, planted)) = rake_target(g, cursor) else { return false };
+    g.stop();
+    if planted {
+        g.say(if g.data.en { "Clear the crop first" } else { "请先收获或移走作物" }, Cue::Fail);
+    } else {
+        g.data.world.farmland.swap_remove(i);
+        g.say(if g.data.en { "Soil restored" } else { "耕地已恢复原貌" }, Cue::Sand);
+    }
+    true
+}
+
 // 依次取中心、横排、十字、九宫格；边缘遇到障碍时只略过受阻格。
 const OFFSETS: [Vec2; 9] = [
     Vec2::ZERO,

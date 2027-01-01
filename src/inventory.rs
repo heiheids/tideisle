@@ -9,6 +9,7 @@ use crate::{
 use macroquad::prelude::*;
 mod chest;
 mod actions;
+mod weapon;
 pub(crate) mod bench;
 pub(crate) mod smelt;
 mod creative;
@@ -180,7 +181,7 @@ fn category(id: usize) -> usize {
         40..=51 | 242..=249 => 3,
         4 | 8 | 56 | 67..=75 | 325..=330 | 402 | 422..=424 => 5,
         61 | 264..=267 => 6,
-        52..=63 | 250..=263 | 279 | 280 | 286 | 287 | 292 | 346..=359 | 367..=383 | 403..=421 => 4,
+        52..=63 | 250..=263 | 279 | 280 | 286 | 287 | 292 | 346..=359 | 367..=383 | 403..=421 | items::RANCH_FENCE => 4,
         _ => 1,
     }
 }
@@ -199,8 +200,8 @@ fn creative_group(id: usize) -> usize {
         | 292
         | 346..=359
         | 367..=383
-        | 403..=421 => 1,
-        26 | 30..=39 | 64..=66 | 284 | 384..=387 | 398 | items::CANTEEN => 2,
+        | 403..=421 | items::RANCH_FENCE => 1,
+        26 | 30..=39 | 64..=66 | 284 | 384..=387 | 398 | items::CANTEEN | items::RAKE | items::LEASH => 2,
         222..=241 | 360..=365 => 3,
         27..=29 | 40..=51 | 242..=249 | 274..=278 => 4,
         76..=101 | 281..=283 | 293..=324 | 331..=338 | 366 | 425..=427 => 5,
@@ -919,13 +920,22 @@ impl Inventory {
             );
             return;
         }
+        if self.weapon_action(d, mode).is_some() && self.confirm_salvage.is_some() {
+            self.draw_salvage_confirmation(d, ui);
+            return;
+        }
         let hint = if !self.forge && !self.sheet
             && (0..3).any(|i| actions::gear_sort(i).contains(ui.cursor)) {
             ui.tr("只排列背包中的装备和符石，不动其它物品与快捷栏", "Sort only gear and runes in the bag, excluding the hotbar")
         } else if mode == Mode::Bench && !d.rules.creative() {
             ui.gesture("点击工作台切换批次 · Shift＋左键做 10 次 · 可用周围 32 小格内的箱子", "Click Workbench to change batch · Shift+click: 10 · Chests within 32 cells", "点工作台切换批次 · 可用周围 32 小格内的箱子", "Tap Workbench for batch size · Includes chests within 32 cells")
         } else if Cell::Trash.rect().contains(ui.cursor) {
-            ui.tr("拖入替换并销毁上一组 · 右键取回最近一组", "Drop to destroy the previous stack · Right-click to recover the last one")
+            ui.gesture(
+                "拖入替换并销毁上一组 · 右键取回最近一组",
+                "Drop to destroy the previous stack · Right-click to recover the last one",
+                "拖入替换并销毁上一组 · 长按取回最近一组",
+                "Drop to destroy the previous stack · Hold to recover the last one",
+            )
         } else if matches!(mode, Mode::Chest(_)) {
             ui.gesture(
                 "Alt＋左键锁格 · 右键取半或放一件 · Shift＋右键滑动整组存取",
@@ -952,7 +962,16 @@ impl Inventory {
                 )
             );
             color = GOLD;
-            ui.button(half(), ui.tr("拆半", "Split"), true);
+            let action = match self.weapon_action(d, mode) {
+                Some((56.., _)) => ui.tr("收起武器", "Stow"),
+                Some(_) => ui.tr("拆解武器", "Salvage"),
+                None => ui.tr("拆半", "Split"),
+            };
+            if crate::ui::touch_hints() && !self.dragging && crate::gear::weapon(s.id)
+                && src.rect().contains(ui.cursor) {
+                tooltip::draw(d, ui, s, src.rect());
+            }
+            ui.button(half(), action, true);
             ui.button(cancel(), ui.tr("取消", "Cancel"), false);
             // 保留源格作为撤销依据，光标只显示当前准备放下的数量。
             let pos = ui.cursor + vec2(19., 17.);
@@ -1064,6 +1083,8 @@ fn transfer(d: &mut Island, src: Cell, dst: Cell, n: u32) -> u32 {
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Inventory {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    confirm_salvage: Option<(usize, Stack)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     smith_batch: Option<Vec<(usize, Stack)>>,
     #[serde(skip)]
@@ -1214,6 +1235,7 @@ impl Inventory {
         self.notice = Some((s.into(), ok, std::time::Instant::now()))
     }
     fn clear(&mut self) {
+        self.confirm_salvage = None;
         self.source = None;
         self.expected = None;
         self.dragging = false;
@@ -1393,6 +1415,9 @@ impl Inventory {
                 ),
                 false,
             );
+            return false;
+        }
+        if self.weapon_input(d, mode, c) {
             return false;
         }
         if mode == Mode::Bag

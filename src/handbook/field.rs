@@ -2,6 +2,11 @@
 use super::*;
 use crate::{combat, gear};
 pub(super) fn ids(tab: usize) -> [usize; 4] {
+    if tab >= 15
+        && let Some(pages) = super::chapter(tab)
+    {
+        return pages[0].map(|t| t.0);
+    }
     if tab >= 13 {
         return almanac::PAGES[tab - 13].map(|t| t.0);
     }

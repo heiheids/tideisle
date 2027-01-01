@@ -231,6 +231,7 @@ impl View {
             help: press(Help),
             save: press(Save),
             normal: inside && (press(Normal) || down(Normal)),
+            auto_aim: false,
             heavy: inside && (press(Heavy) || down(Heavy)),
             shift: is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift),
             journal: press(Journal),
@@ -289,6 +290,9 @@ pub struct Controls {
 
     #[serde(default)]
     pub normal: bool,
+    /// 触屏攻击键未拖动时由房主选取附近敌人，客户端不传目标序号。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_aim: bool,
     #[serde(default)]
     pub heavy: bool,
     #[serde(default)]

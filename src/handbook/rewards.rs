@@ -37,7 +37,7 @@ pub(super) fn draw(d: &Island, u: &Ui) {
     let notes=[String::new(),
         u.tr("多种元素可以共存，同种只取最高阶。换好装备后，打开「配装」查看实际生效的元素。","Different elements combine. Only the highest tier of each counts. Check Builds after swapping gear.").into(),
         u.tr("选新装备，再选符石和空槽。镶嵌会消耗符石，保留词条阶数；同件装备不能重复镶嵌同类。","Pick new gear, the rune, then a free slot. This uses the rune but keeps its tier. No duplicates per item.").into(),
-        if d.en{format!("On death, one worn item or weapon and 1–3 single bag items drop randomly. Hold {key} nearby. Death drops last 20 min; respawn beside the nearest sleep hut or on the spawn island.")}else{format!("死亡随机掉落一件穿戴装备或武器，再掉背包 1–3 件单件物品。靠近按住 {key} 拾取；死亡掉落保留 20 分钟，重生在最近睡眠屋旁或出生岛。")}
+        if d.en{format!("Death may drop one worn item or weapon and 1–3 bag items. Hold {key} nearby. Drops last 20 min; you respawn at the last cottage you slept in, or the spawn island if it is gone.")}else{format!("死亡会随机掉一件装备或武器和 1–3 件背包物品。靠近按住 {key} 拾取；掉落保留 20 分钟，在上次成功睡眠的木屋旁重生，木屋被拆则回出生岛。")}
     ];
     for (i, (title, line)) in cards.into_iter().enumerate() {
         let r = tip(i);

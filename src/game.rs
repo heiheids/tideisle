@@ -291,6 +291,9 @@ impl Game {
     }
     fn interact(&mut self, p: Vec2) {
         self.right_used = true;
+        if crate::farm::rake(self, p) {
+            return;
+        }
         if let Some((i, n)) = crate::village::talk(&self.data, p) {
             self.stop();
             self.mode = Some(Mode::Trade(i, n));
@@ -784,12 +787,28 @@ impl Game {
         if self.rotate_barrier(c, p) {
             return;
         }
+        if !c.alt && (c.pressed || c.right) && self.hand() == Some(items::LEASH)
+            && let Some(msg) = wild::lead(&mut self.data, p, c.right)
+        {
+            self.stop();
+            self.right_used = c.right;
+            return self.say(msg, Cue::Tap);
+        }
+        if !c.alt && c.shift && c.pressed && self.hand().is_none()
+            && let Some(msg) = crate::industry::recover_cable(&mut self.data, p)
+        {
+            self.stop();
+            return self.say(msg, Cue::Pickup);
+        }
         if crate::lighting::gesture(self, c, p) {
             return;
         }
         let interior = crate::ruins::at(&self.data.world, self.data.player);
         let armed = self.hand().is_some_and(crate::gear::weapon);
         let combat_key = (c.normal || c.heavy) && armed;
+        let aim = if combat_key && c.auto_aim {
+            wild::assist_target(&self.data).unwrap_or(p)
+        } else { p };
         let attacking = combat_key || (armed && (c.pressed || (c.held && self.firing.is_some())));
         if c.right || c.axis != Vec2::ZERO || c.back {
             self.cancel_walk();
@@ -888,7 +907,7 @@ impl Game {
             // 同时按住两种攻击：T 就绪时优先施放，冷却中仍可用左键/R 连击。
             let basic = c.normal || self.firing.is_some();
             let heavy = c.heavy && (!basic || self.data.heavy_until <= self.data.time);
-            aiming = self.try_attack(p, false, Some(heavy));
+            aiming = self.try_attack(aim, false, Some(heavy));
         } else if self.firing.is_some() {
             // 连击不会误触采集或建造。
             aiming = self.try_attack(p, true, None);
@@ -985,7 +1004,7 @@ impl Game {
                 .then_some(p)
         });
         if aiming {
-            self.face(p - self.data.player);
+            self.face(aim - self.data.player);
         }
         let old = self.data.player;
         let raft = items::count(&self.data.bag, 26) > 0;

@@ -23,6 +23,7 @@ impl Art {
                 4 | 7 | 8 => { let id = if n.kind == 4 { 5 } else { n.kind - 1 }; sprite(&self.icons, crate::ui::source(id), p, vec2(34., 34.) * detail); }
                 10..=17 => sprite(&self.ores, Rect::new(64. * (n.kind - 10) as f32, 80. * (biome_col(biome()).min(2) * 3) as f32, 64., 80.), p, vec2(42., 52.) * detail),
                 331 => sprite(&self.icons, crate::ui::habitat_source(335), p, vec2(44., 44.) * detail),
+                crate::items::CLAY_ORE => sprite(&self.icons, crate::ui::source(n.kind), p, vec2(48., 40.) * detail),
                 339..=345 => sprite(&self.stones, Rect::new(64. * (n.kind - 339) as f32, 0., 64., 80.), p, vec2(42., 52.) * detail),
                 _ => {}
             }
@@ -32,6 +33,10 @@ impl Art {
             let p = to(s.p);
             // 地板是地形，按投影后的实际占地绘制，不能套用图标的最小缩放。
             if crate::settlement::floor(s.id) { crate::settlement::draw_floor_scaled(s.id, p, _ui, WHITE, scale); }
+            else if s.id == crate::items::RANCH_FENCE {
+                let h = (crate::settlement::CELL * scale).max(1.);
+                draw_rectangle(p.x - h * 0.5, p.y - h * 0.5, h, h, Color::from_hex(0x39bd9a));
+            }
             else if crate::settlement::barrier(s.id) { crate::settlement::draw(s, p, _ui); }
             else { sprite(&self.icons, crate::ui::source(s.id), p, vec2(48., 48.) * detail); }
         }

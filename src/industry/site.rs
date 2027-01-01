@@ -6,12 +6,30 @@ pub fn placeable(id: usize) -> bool {
 }
 pub fn pick(w: &World, p: Vec2) -> Option<usize> {
     w.factory.units.iter().position(|s| {
+        if s.id == CABLE {
+            return false;
+        }
         let h = s.half();
         Rect::new(s.p.x - h, s.p.y - h, 2. * h, 2. * h).contains(p)
             && p.x < s.p.x + h
             && p.y < s.p.y + h
     })
 }
+
+/// 电缆只在专门的取线手势中命中，普通点按直接穿过背景层。
+pub fn cable_at(w: &World, p: Vec2) -> Option<usize> {
+    let q = settlement::snap(4, p);
+    w.factory
+        .units
+        .iter()
+        .position(|u| u.id == CABLE && u.p == q)
+}
+
+pub fn recover_cable(d: &mut Island, p: Vec2) -> Option<String> {
+    let i = cable_at(&d.world, p)?;
+    recover_at(d, i)
+}
+
 pub fn can_place(d: &Island, id: usize, p: Vec2) -> bool {
     let w = &d.world;
     let h = half(id);
@@ -26,18 +44,20 @@ pub fn can_place(d: &Island, id: usize, p: Vec2) -> bool {
     if id == RUBBER_TREE {
         return resources::can_plant(w, p);
     }
+    if crate::village::reserved(w, p) {
+        return false;
+    }
+    if id == CABLE {
+        return cable_at(w, p).is_none() && (d.rules.creative() || w.distance(p) < -12.);
+    }
     if overlap(w, p, h)
         || settlement::occupied(w, p, h)
-        || crate::village::reserved(w, p)
         || w.farmland
             .iter()
             .any(|a| (*a - p).abs().max_element() < h + 20.)
-    {
-        return false;
-    }
-    if w.nodes
-        .iter()
-        .any(|n| !matches!(n.kind, 4 | 7 | 8) && (n.p - p).abs().max_element() < h + 5.)
+        || w.nodes
+            .iter()
+            .any(|n| !matches!(n.kind, 4 | 7 | 8) && (n.p - p).abs().max_element() < h + 5.)
     {
         return false;
     }
@@ -65,6 +85,10 @@ pub fn place(d: &mut Island, id: usize, p: Vec2) -> bool {
 }
 pub fn recover(d: &mut Island, p: Vec2) -> Option<String> {
     let i = pick(&d.world, p)?;
+    recover_at(d, i)
+}
+
+fn recover_at(d: &mut Island, i: usize) -> Option<String> {
     let u = &d.world.factory.units[i];
     let text = if u.p.distance(d.player) > 148. && !d.rules.creative() {
         ["请靠近机器", "Move closer"]
@@ -82,8 +106,11 @@ pub fn recover(d: &mut Island, p: Vec2) -> Option<String> {
     } else if !d.rules.creative() && !items::add(&mut d.bag, u.id, 1) {
         ["背包已满", "Bag full"]
     } else {
-        d.world.factory.units.swap_remove(i);
-        ["已回收设施", "Unit recovered"]
+        if d.world.factory.units.swap_remove(i).id == CABLE {
+            ["已收回电缆", "Cable recovered"]
+        } else {
+            ["已回收设施", "Unit recovered"]
+        }
     };
     Some(text[d.en as usize].into())
 }
@@ -94,6 +121,60 @@ pub fn road(w: &World, p: Vec2) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wires_allow_both_build_orders_and_recover_without_taking_the_surface() {
+        let p = Vec2::ZERO;
+        for first in [false, true] {
+            for id in [ROAD, BELT, PIPE, STORAGE, GENERATOR, FARM, CONTAINER] {
+                let mut d = Island::default();
+                d.world.nodes.clear();
+                let at = settlement::snap(id, p);
+                if first {
+                    assert!(place(&mut d, CABLE, p));
+                }
+                assert!(place(&mut d, id, at));
+                if !first {
+                    assert!(place(&mut d, CABLE, p));
+                }
+                assert!(!place(&mut d, CABLE, p));
+                assert_eq!(d.world.factory.units[pick(&d.world, p).unwrap()].id, id);
+                assert!(valid(&d.world));
+                let after: Island =
+                    serde_json::from_slice(&serde_json::to_vec(&d).unwrap()).unwrap();
+                assert!(valid(&after.world));
+                assert!(recover_cable(&mut d, p).is_some());
+                assert_eq!(d.world.factory.units[0].id, id);
+                assert_eq!(items::count(&d.bag, CABLE), 1);
+                assert!(recover_cable(&mut d, p).is_none());
+                d.world
+                    .factory
+                    .units
+                    .extend([Unit::new(CABLE, p), Unit::new(CABLE, p)]);
+                assert!(!valid(&d.world));
+            }
+        }
+    }
+
+    #[test]
+    fn wires_do_not_reserve_a_building_cell_or_intercept_clicks() {
+        for first in [false, true] {
+            let mut d = Island::default();
+            d.world.nodes.clear();
+            let p = Vec2::ZERO;
+            if first {
+                assert!(place(&mut d, CABLE, p));
+            }
+            assert!(d.world.construct(0, p, 0., false));
+            if !first {
+                assert!(place(&mut d, CABLE, p));
+            }
+            assert_eq!(pick(&d.world, p), None);
+            assert!(!overlap(&d.world, p, 20.));
+            assert_eq!(cable_at(&d.world, p), Some(0));
+            assert!(valid(&d.world));
+        }
+    }
 
     #[test]
     fn belt_heading_follows_the_builder_not_the_island() {

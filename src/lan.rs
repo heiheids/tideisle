@@ -411,6 +411,7 @@ impl Guest {
                 || c.right_held != self.last.right_held
                 || c.axis != self.last.axis
                 || c.normal != self.last.normal
+                || c.auto_aim != self.last.auto_aim
                 || c.heavy != self.last.heavy
                 || c.shift != self.last.shift
             {

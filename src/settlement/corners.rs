@@ -36,10 +36,18 @@ impl Corners {
             let q = p + dir * CELL;
             if let Some(&(other, v)) = self.0.get(&Self::key(q))
                 && (other - q).abs().max_element() < 0.01
-                && (vertical != v || vertical == (bit & V != 0))
+                && (id == crate::items::RANCH_FENCE || vertical != v || vertical == (bit & V != 0))
             {
                 mask |= bit;
             }
+        }
+        // 牧栏按四邻格连线。无需在手机切换横竖方向，也能围出闭合的转角。
+        if id == crate::items::RANCH_FENCE && mask != 0 {
+            return match (mask & H, mask & V) {
+                (_, 0) => 0,
+                (0, _) => 1,
+                _ => 2 + mask,
+            };
         }
         // 只有两段时先形成短直角，不向两侧伸出多余的墙头；续建后以实际邻居为准。
         if mask & (if vertical { H } else { V }) == 0 {
@@ -55,6 +63,21 @@ impl Corners {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ranch_joins_without_manual_rotation() {
+        let mut c = Corners::default();
+        let p = Vec2::ZERO;
+        let id = crate::items::RANCH_FENCE;
+        c.add(p, false);
+        assert_eq!(c.row(id, p, true), 1);
+        c.add(Vec2::Y * CELL, false);
+        assert_eq!(c.row(id, p, false), 1);
+        c.add(-Vec2::X * CELL, false);
+        assert_eq!(c.row(id, p, false), 2 + LEFT + DOWN);
+        c.add(Vec2::X * CELL, true);
+        assert_eq!(c.row(id, p, false), 2 + LEFT + RIGHT + DOWN);
+    }
+
     #[test]
     fn turns_follow_either_build_order_and_disappear_on_removal() {
         let p = vec2(-37.375, 85.125);

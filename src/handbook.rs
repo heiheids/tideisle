@@ -9,11 +9,12 @@ use macroquad::prelude::*;
 mod almanac;
 mod battle;
 mod field;
+mod manual;
 mod rewards;
 mod routes;
 pub(crate) use routes::destination;
 const ITEMS: usize = 7;
-const TABS: [(&str, &str); 16] = [
+const TABS: [(&str, &str); 18] = [
     ("操作", "Controls"),
     ("扎营", "Camp"),
     ("食水", "Survival"),
@@ -30,6 +31,8 @@ const TABS: [(&str, &str); 16] = [
     ("远洋", "Ocean"),
     ("物产", "Yield"),
     ("工业", "Industry"),
+    ("牧场", "Ranch"),
+    ("手柄", "Pad"),
 ];
 type Tip = (
     usize,
@@ -115,10 +118,10 @@ const TIPS: [[Tip; 4]; 6] = [
         ),
         (
             30,
-            "制作工具与拆解武器",
+            "制作工具与回收武器",
             "Tools and salvage",
-            "工作台用树枝和小石子做石工具。旧武器放背包，找铁匠选「重铸 / 装备拆解」，拆解不返符文。",
-            "Bench: twigs and pebbles make tools. Bag old weapons, then visit the smith → Reforge / Salvage. Runes are lost.",
+            "工作台用树枝和小石子做石工具。旧武器可在背包装无损收起或确认拆解，也可找铁匠批量拆解；拆解不返符文，详见战斗页。",
+            "Twigs and pebbles make stone tools. Weapons can be stowed or salvaged with confirmation in the bag, or in bulk at the smith. Salvage loses runes; see Combat.",
         ),
         (
             60,
@@ -283,9 +286,82 @@ const TIPS: [[Tip; 4]; 6] = [
 pub struct Book {
     pub tab: usize,
     id: usize,
+    tip_page: usize,
     history: Vec<(usize, crate::inventory::Search)>,
     search: crate::inventory::Search,
     combat_detail: Option<usize>,
+}
+/// 普通图卡按主题分组；分页只追加到原首页之后，旧的卡片索引不变。
+type Chapter = Vec<&'static [Tip; 4]>;
+fn chapter(tab: usize) -> Option<Chapter> {
+    let mut pages: Chapter = Vec::new();
+    match tab {
+        1..=4 | 6 => pages.push(&TIPS[tab - 1]),
+        15 => pages.push(&almanac::PAGES[2]),
+        _ => {}
+    }
+    match tab {
+        1 => pages.extend(manual::CAMP.iter()),
+        2 => pages.extend(manual::SURVIVAL.iter()),
+        3 => pages.extend(manual::VOYAGE.iter()),
+        4 => pages.extend(manual::BUILD.iter()),
+        15 => pages.extend(manual::INDUSTRY.iter()),
+        16 => pages.extend(manual::RANCH.iter()),
+        17 => pages.extend(manual::PAD.iter()),
+        _ => {}
+    }
+    (!pages.is_empty()).then_some(pages)
+}
+
+/// 补充卡片信息量更大：单行能放下就照常居中；超过一行时在均衡处折成两行，避免字被压得过小。
+fn wrapped<'a>(text: &'a str, font: &Font, width: f32) -> (&'a str, Option<&'a str>) {
+    let size = 17;
+    if measure_text(text, Some(font), size, 1.).width <= width {
+        return (text, None);
+    }
+    let mut cut = 0;
+    for (i, _) in text.char_indices().skip(1) {
+        if measure_text(&text[..i], Some(font), size, 1.).width <= width {
+            cut = i;
+        } else {
+            break;
+        }
+    }
+    // 英文尽量在空格处换行；中文没有空格就按实际字宽折行。
+    if let Some(space) = text[..cut].rfind(' ')
+        && space > text[..cut].len() / 3
+    {
+        cut = space;
+    }
+    if cut == 0 {
+        return (text, None);
+    }
+    (text[..cut].trim_end(), Some(text[cut..].trim_start()))
+}
+
+fn shown_tip(
+    tab: usize,
+    page: usize,
+    row: usize,
+    creative: bool,
+    touch: bool,
+    zh: &'static str,
+    en: &'static str,
+) -> (&'static str, &'static str) {
+    if !touch {
+        return (zh, en);
+    }
+    if page == 0
+        && let Some(text) = touch_tip(tab, row, creative)
+    {
+        return text;
+    }
+    if page > 0
+        && let Some(text) = manual::touch(tab, page, row)
+    {
+        return text;
+    }
+    (zh, en)
 }
 fn tab(i: usize) -> Rect {
     let w = 936. / TABS.len() as f32;
@@ -319,6 +395,8 @@ fn ingredients(id: usize) -> Vec<(usize, u32)> {
 const PREV: Rect = Rect::new(176., 606., 134., 41.);
 const NEXT: Rect = Rect::new(511., 606., 134., 41.);
 const BACK: Rect = Rect::new(748., 589., 269., 47.);
+const TIP_PREV: Rect = Rect::new(172., 634., 112., 34.);
+const TIP_NEXT: Rect = Rect::new(996., 634., 112., 34.);
 #[test]
 fn survival_cards_link_to_recipes_and_use_touch_controls() {
     assert_eq!(ingredients(TIPS[1][0].0), [(18, 1)]);
@@ -373,7 +451,9 @@ fn industrial_cards_link_to_lathe_and_its_fifth_material() {
         ..Default::default()
     };
     let mut book = Book::default();
-    book.update(&click(tab(TABS.len() - 1)));
+    let industry = TABS.iter().position(|t| t.0 == "工业").unwrap();
+    assert_eq!(industry, 15);
+    book.update(&click(tab(industry)));
     book.update(&click(tip(0)));
     assert_eq!((book.tab, book.id), (ITEMS, LATHE));
     let cost = ingredients(LATHE);
@@ -385,6 +465,105 @@ fn industrial_cards_link_to_lathe_and_its_fifth_material() {
     assert!(!ingredients(FARM).is_empty());
     assert_eq!(ingredients(377), [(339, 1)]);
 }
+#[test]
+fn every_manual_page_is_reachable_and_its_cards_open_the_index() {
+    let click = |r: Rect| Controls {
+        pressed: true,
+        pointer: r.center(),
+        ..Default::default()
+    };
+    let mut book = Book::default();
+    for tab_id in 1..TABS.len() {
+        let Some(pages) = chapter(tab_id) else { continue };
+        assert!(pages.len() >= 1 && pages.len() <= 8, "tab {tab_id}");
+        for (page, cards) in pages.iter().enumerate() {
+            for (row, card) in cards.iter().enumerate() {
+                book.update(&click(tab(tab_id)));
+                for _ in 0..page {
+                    book.update(&click(TIP_NEXT));
+                }
+                assert_eq!((book.tab, book.tip_page), (tab_id, page));
+                book.update(&click(tip(row)));
+                assert_eq!((book.tab, book.id, book.tip_page), (ITEMS, card.0, 0));
+                assert!(card.0 < items::LIMIT && !card.1.is_empty() && !card.2.is_empty());
+                assert!(!card.3.is_empty() && !card.4.is_empty());
+            }
+        }
+        book.update(&click(tab(tab_id)));
+        if pages.len() > 1 {
+            book.update(&click(TIP_PREV));
+            assert_eq!(book.tip_page, pages.len() - 1);
+            book.update(&click(TIP_NEXT));
+            assert_eq!(book.tip_page, 0);
+        }
+    }
+}
+
+#[test]
+fn manual_matches_v032_operations_and_is_readable() {
+    let mut zh = String::new();
+    let mut en = String::new();
+    let mut cards = 0;
+    for tab_id in 1..TABS.len() {
+        let Some(pages) = chapter(tab_id) else { continue };
+        // 原有首页不计；牧场与手柄整章都是本版新增。
+        let first_new = usize::from(!matches!(tab_id, 16 | 17));
+        for page in pages.into_iter().skip(first_new) {
+            for &(_, zt, et, zb, eb) in page {
+                cards += 1;
+                assert!(zt.chars().count() <= 14, "标题过长：{zt}");
+                assert!(et.chars().count() <= 36, "English title too long: {et}");
+                assert!(zb.chars().count() <= 100, "正文过长：{zt}");
+                assert!(eb.chars().count() <= 250, "English body too long: {et}");
+                zh.push_str(zt);
+                zh.push('　');
+                zh.push_str(zb);
+                zh.push('　');
+                en.push_str(et);
+                en.push(' ');
+                en.push_str(eb);
+                en.push(' ');
+            }
+        }
+    }
+    assert_eq!(cards, 48, "unexpected supplemental card count");
+    for term in [
+        "睡眠", "复活", "挑战", "成就", "休闲模式", "极限模式", "创造模式", "批次", "销毁", "锁定箱格", "取样",
+        "作物", "耙子", "料理", "木筏", "潮汐", "宝藏岛", "照明", "Alt＋左键",
+        "采矿采石机", "液体泵", "伐木机", "传送带", "电熔炉", "自动合成机",
+        "食品加工机", "谁要电", "储存机", "过滤", "空手 Shift＋左键", "机油 ×12",
+        "排查", "拴绳", "畜牧围栏", "粘土矿", "手柄",
+    ] {
+        assert!(zh.contains(term), "帮助漏写：{term}");
+    }
+    for term in [
+        "Sleep and respawn", "Challenge mode", "Trash keeps", "Copy", "tide",
+        "Quarry drill", "Liquid pump", "Logging arm", "Electric furnace",
+        "Auto assembler", "Food processor", "power only", "Lead ·", "Ranch fence",
+        "Clay ore", "Rake ·", "Gamepad",
+    ] {
+        assert!(en.to_lowercase().contains(&term.to_lowercase()), "English guide missing: {term}");
+    }
+}
+
+#[test]
+fn supplemental_pages_never_reuse_first_page_touch_copy() {
+    for tab_id in 1..TABS.len() {
+        let Some(pages) = chapter(tab_id) else { continue };
+        for (page, cards) in pages.iter().enumerate().skip(1) {
+            for (row, &(_, _, _, zh, en)) in cards.iter().enumerate() {
+                assert_eq!(shown_tip(tab_id, page, row, false, false, zh, en), (zh, en));
+                let shown = shown_tip(tab_id, page, row, false, true, zh, en);
+                assert_eq!(shown, manual::touch(tab_id, page, row).unwrap_or((zh, en)));
+            }
+        }
+    }
+    // 第一页仍保留原有的触屏改写，不受新增页面影响。
+    let first = chapter(1).unwrap()[0][0];
+    assert_ne!(shown_tip(1, 0, 0, false, true, first.3, first.4), (first.3, first.4));
+    let sleep = manual::CAMP[0][0];
+    assert_eq!(shown_tip(1, 1, 0, false, true, sleep.3, sleep.4), (sleep.3, sleep.4));
+}
 const SEARCH: Rect = Rect::new(447., 68., 511., 44.);
 const PAGE: usize = 42;
 impl Book {
@@ -393,6 +572,7 @@ impl Book {
     }
     pub fn preview_search(&mut self, query: &str) {
         self.tab = ITEMS;
+        self.tip_page = 0;
         self.search = crate::inventory::Search::new(query);
         self.first_match();
     }
@@ -419,22 +599,40 @@ impl Book {
         }
         self.id = id;
         self.tab = ITEMS;
+        self.tip_page = 0;
     }
     pub fn update(&mut self, c: &Controls) {
         let hit = |r: Rect| c.pressed && r.contains(c.pointer);
         if let Some(i) = (0..TABS.len()).find(|&i| hit(tab(i))) {
             self.combat_detail = None;
+            self.tip_page = 0;
             self.tab = i;
+            return;
+        }
+        if self.tab == 5 {
+            self.battle_input(c);
+            return;
+        }
+        if let Some(pages) = chapter(self.tab) {
+            let count = pages.len();
+            let page = self.tip_page.min(count - 1);
+            if hit(TIP_PREV) {
+                self.tip_page = (page + count - 1) % count;
+                return;
+            }
+            if hit(TIP_NEXT) {
+                self.tip_page = (page + 1) % count;
+                return;
+            }
+            if let Some(i) = (0..4).find(|&i| hit(tip(i))) {
+                self.select(pages[page][i].0);
+            }
             return;
         }
         if self.tab > ITEMS {
             if let Some(i) = (0..4).find(|&i| hit(tip(i))) {
                 self.select(field::ids(self.tab)[i]);
             }
-            return;
-        }
-        if self.tab == 5 {
-            self.battle_input(c);
             return;
         }
         if self.tab == ITEMS {
@@ -486,6 +684,62 @@ impl Book {
         }
         if self.tab == 5 {
             self.battle_draw(d, u);
+            return;
+        }
+        if let Some(pages) = chapter(self.tab) {
+            let page = self.tip_page.min(pages.len() - 1);
+            for (i, &(id, zh, en, z, e)) in pages[page].iter().enumerate() {
+                let (z, e) = shown_tip(
+                    self.tab, page, i, d.rules.creative(), crate::ui::touch_hints(), z, e,
+                );
+                let r = tip(i);
+                u.boxy(
+                    r,
+                    if r.contains(u.cursor) {
+                        0x317785
+                    } else {
+                        0x205563
+                    },
+                );
+                u.icon(id, vec2(224., r.y + 51.), 65.);
+                u.text(u.tr(zh, en), vec2(432., r.y + 29.), 21, GOLD, 310.);
+                // 旧首页的触屏专用文案已手写；新增页可复用手册的右键/组合键替换规则。
+                let body = crate::ui::guide_text(u.tr(z, e));
+                let (first, second) = wrapped(&body, u.font, 793.);
+                match second {
+                    None => u.text(first, vec2(679., r.y + 69.), 18, PAPER, 793.),
+                    Some(second) => {
+                        if measure_text(second, Some(u.font), 17, 1.).width <= 793. {
+                            u.text(first, vec2(679., r.y + 59.), 17, PAPER, 793.);
+                            u.text(second, vec2(679., r.y + 82.), 17, PAPER, 793.);
+                        } else {
+                            let (middle, third) = wrapped(second, u.font, 793.);
+                            u.text(first, vec2(679., r.y + 51.), 16, PAPER, 793.);
+                            u.text(middle, vec2(679., r.y + 70.), 16, PAPER, 793.);
+                            if let Some(third) = third {
+                                u.text(third, vec2(679., r.y + 89.), 16, PAPER, 793.);
+                            }
+                        }
+                    }
+                }
+                u.text(
+                    u.tr("查看物品  >", "Item  >"),
+                    vec2(1026., r.y + 28.),
+                    15,
+                    MINT,
+                    128.,
+                );
+            }
+            if pages.len() > 1 {
+                u.button(TIP_PREV, u.tr("‹ 上一页", "‹ Prev"), false);
+                u.button(TIP_NEXT, u.tr("下一页 ›", "Next ›"), false);
+                let label = if u.en {
+                    format!("Page {} / {} · Use the buttons below or open a card", page + 1, pages.len())
+                } else {
+                    format!("第 {} / {} 页 · 点击底部翻页或点选卡片", page + 1, pages.len())
+                };
+                u.text(&label, vec2(640., 651.), 15, MINT, 680.);
+            }
             return;
         }
         if self.tab > ITEMS {

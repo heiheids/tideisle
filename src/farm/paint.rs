@@ -31,6 +31,12 @@ pub fn draw(w: &World, origin: Vec2) {
 
 pub fn preview(g: &Game, origin: Vec2, u: &Ui) {
     let cursor = u.cursor - origin;
+    if let Some((i, planted)) = rake_target(g, cursor) {
+        let q = g.data.world.farmland[i] + origin - Vec2::splat(CELL * 0.5);
+        let color = Color::from_hex(if planted { 0xff8869 } else { 0x8dffba });
+        draw_rectangle_lines(q.x, q.y, CELL, CELL, 3., color);
+        return;
+    }
     let Some(cells) = plan(g, cursor) else { return };
     let mut ready = 0;
     for (p, ok) in cells {

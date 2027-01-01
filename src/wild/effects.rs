@@ -95,6 +95,7 @@ pub(super) fn apply(
     for step in 1..=(distance / 4.).ceil() as usize {
         let p = start + dir * distance.min(step as f32 * 4.);
         if !settlement::can_move(world, b.p, p)
+            || (!hostile(b.kind) && b.lead.is_none() && !super::ranch::clear(world, b.p, p))
             || !room.as_ref().map_or_else(
                 || {
                     world.distance(p) < -8.

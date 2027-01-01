@@ -62,6 +62,73 @@ fn raft_launch_uses_water_target_and_boards_without_spending_or_teleporting() {
 }
 
 #[test]
+fn ranch_fence_snaps_underfoot_and_never_blocks_players() {
+    use crate::items::RANCH_FENCE;
+    let mut g = Game::default();
+    g.data.id = 161;
+    g.data.name = "Ranch".into();
+    g.data.wild = crate::wild::Wild::quiet();
+    g.data.player = Vec2::ZERO;
+    g.data.settings.snap = false;
+    g.data.world.nodes.clear();
+    g.data.world.orchard.clear();
+    g.data.world.built.clear();
+    // 同一圈连续放置；格心即使有角色也允许建造。
+    for off in [-1., 0., 1.] {
+        let p = vec2(off * settlement::CELL, 0.);
+        hand(&mut g, RANCH_FENCE);
+        let pointer = g.origin() + p + vec2(9., 4.);
+        assert_eq!(g.placing(), Some(RANCH_FENCE));
+        assert_eq!(g.preview_site(RANCH_FENCE, pointer), (p, true));
+        g.update(
+            &Controls {
+                pointer,
+                right: true,
+                alt: true,
+                ..Default::default()
+            },
+            0.016,
+        );
+        assert_eq!(g.hand(), None);
+        let w = &g.data.world;
+        let site = &w.built[settlement::pick(w, p).unwrap()];
+        assert_eq!((site.id, site.p), (RANCH_FENCE, p));
+        assert!(!settlement::solid(site) && !settlement::blocked(w, p));
+        assert!(!w.free_site(RANCH_FENCE, p));
+    }
+    let center = g.origin();
+    g.update(
+        &Controls {
+            pressed: true,
+            alt: true,
+            pointer: center,
+            ..Default::default()
+        },
+        0.016,
+    );
+    assert!(g.data.world.built[1].vertical);
+    let mut saved: Island = serde_json::from_slice(&serde_json::to_vec(&g.data).unwrap()).unwrap();
+    assert!(crate::save::valid(&saved));
+    let start = vec2(0., -50.);
+    assert!(settlement::clear_path(&saved.world, start, -start));
+    assert!(settlement::can_move(&saved.world, start, -start));
+    assert!(settlement::recover(&mut saved, Vec2::ZERO).is_some());
+    assert_eq!(items::count(&saved.bag, RANCH_FENCE), 1);
+    assert!(settlement::recover(&mut saved, Vec2::ZERO).is_none());
+    g.data.player = start;
+    for _ in 0..60 {
+        g.update(
+            &Controls {
+                axis: Vec2::Y,
+                ..Default::default()
+            },
+            1. / 60.,
+        );
+    }
+    assert!(g.data.player.y > settlement::WALL_RADIUS);
+}
+
+#[test]
 fn every_placement_obeys_snap_and_distance_after_rounding() {
     let mut g = Game::default();
     let view = Controls::default().visible();

@@ -16,6 +16,16 @@ pub enum Action {
     Stay,
     Close,
 }
+const NOTICE_ZH: &str = "作者：哔哩哔哩 黑山大叔
+本游戏免费发布，禁止售卖。
+原创内容许可：CC BY-NC-SA 4.0
+（署名—非商业性使用—相同方式共享）
+第三方组件保留各自原许可。";
+const NOTICE_EN: &str = "Author: Bilibili 黑山大叔
+This game is free to publish and may not be sold.
+Original content: CC BY-NC-SA 4.0
+(Attribution-NonCommercial-ShareAlike)
+Third-party components keep their own licenses.";
 fn key_rect(i: usize) -> Rect {
     Rect::new(
         158. + 325. * (i / 9) as f32,
@@ -60,6 +70,19 @@ fn chat_key_is_reachable_and_can_swap_with_bag() {
     assert_eq!(d.settings.keys.label(Bind::Chat), "E");
     menu.update(&mut d, &click(EXTRA));
     assert_eq!(d.settings.keys, Default::default());
+}
+#[test]
+fn title_notice_declares_the_project_license() {
+    for (notice, mark) in [(NOTICE_ZH, "非商业性使用"), (NOTICE_EN, "NonCommercial")] {
+        assert_eq!(notice.lines().count(), 5);
+        assert!(notice.contains("CC BY-NC-SA 4.0"));
+        assert!(notice.contains(mark));
+        assert!(notice.contains("第三方组件") || notice.contains("Third-party components"));
+        assert!(!notice.contains("GPL"));
+        assert!(!notice.contains("GNU"));
+    }
+    assert!(NOTICE_ZH.contains("免费发布，禁止售卖"));
+    assert!(NOTICE_EN.contains("free to publish and may not be sold"));
 }
 impl Overlay {
     pub fn update(&mut self, d: &mut Island, c: &Controls) -> Action {
@@ -130,10 +153,7 @@ impl Overlay {
             }
             Self::Statement => (
                 u.tr("声明", "Notice"),
-                u.tr(
-                    "作者：哔哩哔哩 黑山大叔\n本游戏免费发布，禁止售卖。",
-                    "Author: Bilibili 黑山大叔\nThis game is free to publish and may not be sold.",
-                ),
+                u.tr(NOTICE_ZH, NOTICE_EN),
             ),
             Self::Keys(slot) => {
                 let names: [&str; ACTIONS.len()] = if d.en {

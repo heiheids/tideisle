@@ -44,6 +44,7 @@ pub(super) fn create(d: &Island, kind: usize, p: Vec2) -> Beast {
         (0, 0)
     };
     let mut a = Beast {
+        lead: None,
         challenge: d.challenge && hostile(kind),
         chief: chief::Chief::spawn(rank, d.time),
         strain: None,
@@ -132,6 +133,7 @@ pub(super) fn local(d: &mut Island, dark: bool) {
                 + Vec2::from_angle(rand::gen_range(0., std::f32::consts::TAU))
                     * rand::gen_range(if kind >= 5 { 125. } else { 60. }, 475.);
             if !dry(d, p)
+                || !hostile(kind) && super::ranch::on_fence(&d.world, p)
                 || d.world.region(p).is_some_and(|s| s.special() == 1)
                 || village::reserved(&d.world, p)
                 || hostile(kind) && (protected(&d.world, p) || lit(&d.world, p))

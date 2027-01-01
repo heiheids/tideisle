@@ -1,5 +1,5 @@
 //! 地面层与实体层共享 Site。扩展建筑直接使用物品编号，旧编号保持不变。
-use crate::{craft::Site, ui::Ui, world::World};
+use crate::{craft::Site, items::RANCH_FENCE, ui::Ui, world::World};
 use macroquad::prelude::*;
 mod selection;
 pub use selection::{hit, pick, pick_fire};
@@ -32,7 +32,7 @@ pub fn occupied(w: &World, p: Vec2, h: f32) -> bool {
 pub const BERRIES: usize = 18;
 pub const OVEN: usize = 292;
 pub fn placeable(id: usize) -> bool {
-    floor(id) || matches!(id, 256..=267 | 271..=273 | 279 | OVEN)
+    floor(id) || matches!(id, 256..=267 | 271..=273 | 279 | OVEN | RANCH_FENCE)
 }
 /// 旧填海块中心位于 20 + 80n；四分格中心位于 40n。全世界共用同一个原点。
 pub const CELL: f32 = crate::world::BLOCK * 0.5;
@@ -43,7 +43,7 @@ pub fn small(id: usize) -> bool {
     id == crate::lighting::TORCH
         || crop(id)
         || crate::farm::tree(id)
-        || matches!(id, 5 | 250..=263 | 353..=359 | 367 | 369 | 370)
+        || matches!(id, 5 | 250..=263 | 353..=359 | 367 | 369 | 370 | RANCH_FENCE)
         || (crate::industry::placeable(id) && crate::industry::half(id) == CELL * 0.5)
 }
 pub fn aligned(id: usize, enabled: bool) -> bool {
@@ -52,6 +52,7 @@ pub fn aligned(id: usize, enabled: bool) -> bool {
     }
     enabled
         || id == crate::lighting::TORCH
+        || id == RANCH_FENCE
         || crop(id)
         || crate::farm::tree(id)
         || floor(id)
@@ -108,7 +109,8 @@ pub use barriers::{barrier, join};
 // 统一占用一格；额外 3 像素是脚点安全边，共边有重叠，开门后仍留出 34 像素。
 pub const WALL_RADIUS: f32 = CELL * 0.5 + 3.;
 pub fn solid(s: &Site) -> bool {
-    barrier(s.id) && !(gate(s.id) && s.since < 0.)
+    // 畜牧围栏只在小动物移动时检查，不参与行走、寻路、视线或攻击阻挡。
+    s.id != RANCH_FENCE && barrier(s.id) && !(gate(s.id) && s.since < 0.)
 }
 pub fn blocked(w: &World, p: Vec2) -> bool {
     w.built
@@ -181,7 +183,7 @@ pub fn dismantle(d: &mut crate::save::Island, p: Vec2, shift: bool) -> Option<St
     let w = &d.world;
     let (i, id, at) = if let Some(h) = hit(w, p) {
         if crop(h.id)
-            || (!shift && !matches!(h.id, 5 | 9 | 10 | 256..=267 | 271..=273 | 279 | OVEN))
+            || (!shift && !matches!(h.id, 5 | 9 | 10 | 256..=267 | 271..=273 | 279 | OVEN | RANCH_FENCE))
         {
             return None;
         }

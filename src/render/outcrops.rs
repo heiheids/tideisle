@@ -38,6 +38,21 @@ pub(super) fn iceberg(icons: &Texture2D, pos: Vec2, tint: Color) {
         },
     );
 }
+/// 粘土矿图标取自背包图集而不是旧矿床编号，地表轮廓与采集命中区一致。
+pub(super) fn clay(icons: &Texture2D, pos: Vec2, tint: Color) {
+    draw_texture_ex(
+        icons,
+        pos.x - 43.,
+        pos.y - 55.,
+        tint,
+        DrawTextureParams {
+            source: Some(ui::source(crate::items::CLAY_ORE)),
+            dest_size: Some(vec2(86., 64.)),
+            ..Default::default()
+        },
+    );
+}
+
 // 低矮矿床不沿用树冠的遮挡高度；只有接近角色时才逐渐淡出。
 pub(super) fn tint(kind: usize, p: Vec2, player: Vec2) -> Color {
     let delta = p - player;

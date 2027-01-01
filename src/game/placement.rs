@@ -121,7 +121,8 @@ impl Game {
         let pit = if id == 367 { d.water.pit(raw) } else { None };
         let p = if let Some(q) = pit {
             q
-        } else if settlement::barrier(id) {
+        } else if settlement::barrier(id) && id != items::RANCH_FENCE {
+            // 牧栏必须对齐统一小格，不能被未对齐的旧墙拉离格心。
             settlement::join(&d.world, raw, snap)
         } else if settlement::aligned(id, snap) {
             settlement::snap(id, raw)
@@ -137,6 +138,7 @@ impl Game {
         {
             Some(Blocked::Range)
         } else if settlement::barrier(id)
+            && id != items::RANCH_FENCE
             && d.heroes()
                 .any(|h| (h.player - p).abs().max_element() < settlement::WALL_RADIUS)
         {

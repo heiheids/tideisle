@@ -144,6 +144,8 @@ impl Hit {
             10 => (30., 49., 4.),
             OVEN => (34., 70., 4.),
             crate::travel::STONE => (35., 70., 4.),
+            // 牧栏根据邻格自动转角，整格均可点按，避免竖段末端选不中。
+            RANCH_FENCE => (CELL * 0.5, CELL * 0.5, CELL * 0.5),
             i if barrier(i) && self.vertical => (11., 20., 20.),
             i if barrier(i) => (20., 32., 5.),
             i if crop(i) => (20., 32., 8.),
