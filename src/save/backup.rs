@@ -47,49 +47,22 @@ pub fn choose(dir: &Path, export: Option<u64>, en: bool) -> Notice {
     }
 }
 
-// Android 通过系统文档选择器异步传输；返回 Some 表示已立即得出结果，None 表示等待回调。
+// Android 通过系统文档选择器异步传输；打包、解包与恢复都在工作线程完成。
+// 返回 Some 表示已立即得出结果，None 表示等待后续轮询。
 #[cfg(target_os = "android")]
 pub fn start_android(dir: &Path, export: Option<u64>, en: bool) -> Option<Notice> {
-    if let Some(id) = export {
-        let bytes = match pack_island(dir, id) {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return Some(Notice::Invalid),
-            Err(_) => return Some(Notice::FileError),
-        };
-        let Some(temp) = android::temp_file("export", "zip") else {
-            return Some(Notice::FileError);
-        };
-        if write_new(&temp, &bytes).is_err() {
-            let _ = fs::remove_file(&temp);
-            return Some(Notice::FileError);
-        }
-        let name = format!("TideIsle-{id}.zip");
-        if !android::start_export(temp, &name, en) {
-            return Some(Notice::FileError);
-        }
-        None
-    } else if android::start_import(en) {
-        None
-    } else {
-        Some(Notice::FileError)
-    }
+    android::start(dir, export, en)
+}
+
+// 进程重建后恢复尚未完成的传输；返回 true 时需要继续调用 poll_android。
+#[cfg(target_os = "android")]
+pub fn resume_android(dir: &Path) -> bool {
+    android::resume(dir)
 }
 
 #[cfg(target_os = "android")]
 pub fn poll_android(dir: &Path) -> Option<Notice> {
-    match android::take_reply() {
-        android::Reply::Pending => None,
-        android::Reply::Cancelled => Some(Notice::Cancelled),
-        android::Reply::Exported => Some(Notice::Exported),
-        android::Reply::Failed => Some(Notice::FileError),
-        android::Reply::Imported(path) => {
-            let result = read_archive(Path::new(&path))
-                .and_then(|bytes| import_archive(dir, &bytes))
-                .unwrap_or(Notice::FileError);
-            let _ = fs::remove_file(&path);
-            Some(result)
-        }
-    }
+    android::poll(dir)
 }
 
 // 在调用原有全岛校验之前限制外部输入规模，避免异常存档拖住列表绘制。

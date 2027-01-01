@@ -4,7 +4,8 @@ mod mobile;
 #[cfg_attr(all(test, not(target_os = "android")), allow(dead_code))]
 // 桌面测试不初始化 GPU，只跑手势逻辑。
 mod touch;
-// Android 由原生库入口启动，所有相对路径限定到本应用的存储目录（Android/data/<包名>/files）。
+// Android 由原生库入口启动，所有相对路径限定到本应用的专属存储目录（Android/data/<包名>/files，
+// 迁移失败时回退内部 files 目录）；该目录在 Android 11+ 对普通文件管理器不可见，备份使用游戏内 ZIP。
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub extern "C" fn quad_main() {
@@ -302,7 +303,7 @@ async fn main() {
     #[cfg(target_os = "android")]
     let mut phone = mobile::Input::new();
     #[cfg(target_os = "android")]
-    let mut pending_transfer = false;
+    let mut pending_transfer = !preview && save::backup::resume_android(&dir);
     let mut seen = 0;
     rand::srand(macroquad::miniquad::date::now().to_bits());
     loop {
@@ -2042,13 +2043,8 @@ async fn main() {
         {
             audio.play(cue)
         }
-        // 只有打开游戏菜单才停下低血量与饥渴提醒，其余界面继续计时。
-        let warning = !preview
-            && !home
-            && !menu
-            && g.data.id != 0
-            && !g.data.spirit
-            && hub.screen == pause::Screen::Closed;
+        // 与可操作世界保持同一暂停条件：休息、打开地图或叠加界面时都冻结提醒。
+        let warning = playing && g.data.id != 0;
         if alert.tick(
             [g.data.stats.hp, g.data.stats.hunger, g.data.stats.thirst],
             dt,
