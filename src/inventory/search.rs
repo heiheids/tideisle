@@ -54,10 +54,8 @@ impl Search {
                 self.focused = false;
             } else if is_key_pressed(KeyCode::Backspace) {
                 self.text.pop();
-            } else if is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) {
-                if is_key_pressed(KeyCode::V)
-                    && let Some(paste) = macroquad::miniquad::window::clipboard_get()
-                {
+            } else if crate::input::shortcut_pressed(KeyCode::V) {
+                if let Some(paste) = macroquad::miniquad::window::clipboard_get() {
                     self.append(paste.chars());
                 }
             } else {
@@ -82,9 +80,6 @@ impl Search {
         };
     }
     pub fn draw(&self, r: Rect, u: &Ui) {
-        if self.focused {
-            crate::panels::keyboard::request();
-        }
         let field = Rect::new(r.x, r.y, r.w - 66., r.h);
         u.boxy(
             field,
@@ -101,7 +96,9 @@ impl Search {
         draw_circle_lines(p.x, p.y, 7., 2., color);
         draw_line(p.x + 5., p.y + 5., p.x + 11., p.y + 11., 3., color);
         let label = if self.focused {
-            format!("{}|", self.text)
+            crate::panels::keyboard::centered(
+                u.font, field.center() + vec2(14., 0.), &self.text, 17, field.w - 47.,
+            ).unwrap_or_else(|| format!("{}|", self.text))
         } else if self.text.is_empty() {
             u.tr("搜索中英文名称 / 编号", "Search name / ID").into()
         } else {

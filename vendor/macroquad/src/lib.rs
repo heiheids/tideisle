@@ -184,6 +184,10 @@ struct Context {
 
     keys_down: HashSet<KeyCode>,
     keys_pressed: HashSet<KeyCode>,
+    #[cfg(target_os = "macos")]
+    command_pressed: HashSet<KeyCode>,
+    #[cfg(target_os = "macos")]
+    lost_focus: bool,
     keys_released: HashSet<KeyCode>,
     mouse_down: HashSet<MouseButton>,
     mouse_pressed: HashSet<MouseButton>,
@@ -324,6 +328,10 @@ impl Context {
 
             keys_down: HashSet::new(),
             keys_pressed: HashSet::new(),
+            #[cfg(target_os = "macos")]
+            command_pressed: HashSet::new(),
+            #[cfg(target_os = "macos")]
+            lost_focus: false,
             keys_released: HashSet::new(),
             chars_pressed_queue: VecDeque::new(),
             chars_pressed_ui_queue: VecDeque::new(),
@@ -433,6 +441,11 @@ impl Context {
 
         self.mouse_wheel = Vec2::new(0., 0.);
         self.keys_pressed.clear();
+        #[cfg(target_os = "macos")]
+        {
+            self.command_pressed.clear();
+            self.lost_focus = false;
+        }
         self.keys_released.clear();
         self.mouse_pressed.clear();
         self.mouse_released.clear();
@@ -695,6 +708,15 @@ impl EventHandler for Stage {
 
     fn key_down_event(&mut self, keycode: KeyCode, modifiers: KeyMods, repeat: bool) {
         let context = get_context();
+        // AppKit may deliver a key equivalent without separate flagsChanged events.
+        // A shortcut must never also start WASD movement or activate an ability.
+        #[cfg(target_os = "macos")]
+        if modifiers.logo && !matches!(keycode, KeyCode::LeftSuper | KeyCode::RightSuper) {
+            if !repeat {
+                context.command_pressed.insert(keycode);
+            }
+            return;
+        }
         context.keys_down.insert(keycode);
         if repeat == false {
             context.keys_pressed.insert(keycode);
@@ -844,6 +866,11 @@ impl EventHandler for Stage {
 
         #[cfg(target_os = "android")]
         context.audio_context.pause();
+
+        #[cfg(target_os = "macos")]
+        {
+            context.lost_focus = true;
+        }
 
         // Clear held down keys and button and announce them as released
         context.mouse_released.extend(context.mouse_down.drain());

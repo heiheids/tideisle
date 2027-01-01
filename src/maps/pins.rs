@@ -151,12 +151,15 @@ impl Draft {
             GOLD,
             316.,
         );
-        if self.focused {
-            crate::panels::keyboard::request();
-        }
+        let label = if self.focused {
+            crate::panels::keyboard::centered(ui.font, FIELD.center(), &self.label.name, 20, 395.)
+                .unwrap_or_else(|| format!("{}|", self.label.name))
+        } else {
+            self.label.name.clone()
+        };
         ui.boxy(FIELD, PAPER);
         ui.text(
-            &format!("{}{}", self.label.name, if self.focused { "|" } else { "" }),
+            &label,
             FIELD.center(),
             20,
             INK,
@@ -179,11 +182,10 @@ impl Draft {
         if !self.new {
             ui.button(REMOVE, ui.tr("删除标记", "Delete pin"), false);
         }
-        let b = crate::viewport::bounds();
-        let pixel = (FIELD.center() - b.point()) / b.size()
-            * vec2(screen_width(), screen_height())
-            * screen_dpi_scale();
-        macroquad::miniquad::window::set_ime_position(pixel.x as i32, pixel.y as i32);
+        #[cfg(target_os = "windows")]
+        if self.focused {
+            crate::panels::keyboard::at(FIELD.center());
+        }
     }
 }
 impl Maps {
@@ -279,9 +281,9 @@ impl Maps {
         if !draft.focused {
             return;
         }
+        #[cfg(not(target_os = "macos"))]
         macroquad::miniquad::window::set_ime_enabled(true);
-        let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
-        let text = if ctrl && is_key_pressed(KeyCode::V) {
+        let text = if crate::input::shortcut_pressed(KeyCode::V) {
             macroquad::miniquad::window::clipboard_get().unwrap_or_default()
         } else {
             chars

@@ -447,8 +447,9 @@ pub fn panel(
         u.gesture("皮毛、生肉、烤肉串我都收。手持动物笼，Alt＋右键点击陆地就能放生。", "I buy pelts, raw meat and skewers. Equip a cage and Alt+RMB on land to release.", "皮毛、生肉、烤肉串我都收。手持动物笼，开启「放置」后点按陆地就能放生。", "I buy pelts, raw meat and skewers. Equip a cage, enable Place and tap land to release."),
         u.gesture("食谱只需学一次，不占背包。将鼠标移到菜品上查看用料和时间。", "Learn once, no bag space needed. Hover to see ingredients and baking time.", "食谱只需学一次，不占背包。按住菜品查看用料和时间。", "Learn once, no bag space needed. Hold a dish to see ingredients and baking time."),
     ][job(n)];
+    let greeting = crate::ui::desktop_hint(greeting);
     u.text(
-        info.as_deref().unwrap_or(greeting),
+        info.as_deref().unwrap_or(&greeting),
         vec2(if job(n) == 2 { 422. } else { 640. }, 651.),
         17,
         MINT,

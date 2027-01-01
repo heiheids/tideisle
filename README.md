@@ -1,6 +1,6 @@
 # 潮生岛 · Tide Isle
 
-简体中文 · [English](README.en.md) | **v0.18.34** · Windows / Android · [CC BY-NC-SA 4.0](LICENSE)
+简体中文 · [English](README.en.md) | **v0.18.35** · Windows / Android / [macOS 源码构建](macos/README.md) · [CC BY-NC-SA 4.0](LICENSE)
 
 ![潮生岛海岛风景](assets/title.png)
 
@@ -9,6 +9,12 @@
 - **安家**：种地、钓鱼、做饭，挖淡水池、填海扩建，再把工作台发展成生产线。
 - **远航**：在海图上标注矿岛和村庄，观察昼夜、季节与潮汐，准备好装备再进地牢。
 - **合作**：房主在内最多 8 人。请使用相同版本（联机协议 26），并在可信局域网内游玩。
+
+## v0.18.35 新增 macOS 支持
+
+- 新增 Mac 应用构建和打包脚本，支持 Apple Silicon 和 Intel 通用版。默认使用 OpenGL，可用 `--metal` 试用 Metal。
+- 支持中文输入法、触控板手势、扩展手柄和系统备份对话框。替换旧程序前，请先备份旧可执行文件旁的 `Saves` 文件夹。操作与存档迁移详见 [macOS 指南](macos/README.md)。
+- 联机协议保持 26。
 
 ## v0.18.34 许可协议调整为 CC BY-NC-SA 4.0
 
@@ -108,6 +114,17 @@ cargo build --release --locked --bin tideisle
 ```
 
 运行测试：`cargo test --release --locked --bin tideisle`。
+
+### macOS
+
+安装稳定版 Rust 和 Xcode Command Line Tools 后，在仓库根目录运行以下命令。
+
+```sh
+./macos/build.sh
+open "target/macos/潮生岛.app"
+```
+
+存档位于 `~/Library/Application Support/TideIsle/Saves`。默认使用 OpenGL。切换 Metal、构建通用版和制作 DMG 的步骤见 [macOS 指南](macos/README.md)。
 
 ### Android 7.0 及以上
 

@@ -162,7 +162,7 @@ impl Front {
             if is_key_pressed(KeyCode::Backspace) {
                 t.pop();
             }
-            let paste = is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::V);
+            let paste = crate::input::shortcut_pressed(KeyCode::V);
             let mut chars = String::new();
             while let Some(ch) = get_char_pressed() {
                 chars.push(ch)
@@ -215,7 +215,7 @@ impl Front {
         u.button(MORE, "+", false);
         u.text(&f.limit().to_string(), vec2(862., 90.), 22, GOLD, 75.);
         if f.focus != 0 {
-            crate::panels::keyboard::request();
+            crate::panels::keyboard::ascii();
         }
         for i in 0..2 {
             let r = START[i];

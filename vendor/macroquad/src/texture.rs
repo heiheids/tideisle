@@ -316,6 +316,11 @@ impl Image {
     /// Saves this image as a PNG file.
     /// This method is not supported on web and will panic.
     pub fn export_png(&self, path: &str) {
+        // MTKView can briefly lose its drawable while resizing or minimizing.
+        // Do not open or truncate the destination if there is no frame.
+        if self.width == 0 || self.height == 0 {
+            return;
+        }
         let mut bytes = vec![0; self.width as usize * self.height as usize * 4];
 
         // flip the image before saving
@@ -620,6 +625,10 @@ pub fn get_screen_data() -> Image {
         crate::window::get_internal_gl().flush();
     }
 
+    #[cfg(target_os = "macos")]
+    if let Some((width, height, bytes)) = get_quad_context().read_screen_rgba() {
+        return Image { width: width as u16, height: height as u16, bytes };
+    }
     let context = get_context();
 
     let texture_id = get_quad_context().new_render_texture(miniquad::TextureParams {

@@ -125,6 +125,7 @@ impl Chat {
         if !self.open() {
             if is_key_pressed(keys.code(Bind::Chat)) {
                 while get_char_pressed().is_some() {}
+                #[cfg(not(target_os = "macos"))]
                 macroquad::miniquad::window::set_ime_enabled(true);
                 self.draft = Some(String::new());
             }
@@ -141,8 +142,7 @@ impl Chat {
         } else if wheel < 0. || is_key_pressed(KeyCode::PageDown) {
             self.scroll(-1);
         }
-        let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
-        if ctrl && is_key_pressed(KeyCode::V) {
+        if crate::input::shortcut_pressed(KeyCode::V) {
             if let Some(paste) = macroquad::miniquad::window::clipboard_get() {
                 self.edit(&paste, false, false);
             }
