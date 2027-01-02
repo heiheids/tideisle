@@ -1,5 +1,7 @@
 //! 整岛备份与存档列表解耦。ZIP 只带一份可恢复快照和该岛的相册，不复制本地路径。
 mod archive;
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(windows)]
 mod dialog;
 #[cfg(test)]
@@ -29,6 +31,7 @@ impl Notice {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn choose(dir: &Path, export: Option<u64>, en: bool) -> Notice {
     #[cfg(windows)]
     let path = dialog::pick(export, en);
@@ -44,6 +47,24 @@ pub fn choose(dir: &Path, export: Option<u64>, en: bool) -> Notice {
     }
 }
 
+// Android 通过系统文档选择器异步传输；打包、解包与恢复都在工作线程完成。
+// 返回 Some 表示已立即得出结果，None 表示等待后续轮询。
+#[cfg(target_os = "android")]
+pub fn start_android(dir: &Path, export: Option<u64>, en: bool) -> Option<Notice> {
+    android::start(dir, export, en)
+}
+
+// 进程重建后恢复尚未完成的传输；返回 true 时需要继续调用 poll_android。
+#[cfg(target_os = "android")]
+pub fn resume_android(dir: &Path) -> bool {
+    android::resume(dir)
+}
+
+#[cfg(target_os = "android")]
+pub fn poll_android(dir: &Path) -> Option<Notice> {
+    android::poll(dir)
+}
+
 // 在调用原有全岛校验之前限制外部输入规模，避免异常存档拖住列表绘制。
 fn portable(d: &Island) -> bool {
     let label = |s: &str| s.len() <= 256 && !s.chars().any(char::is_control);
@@ -57,6 +78,25 @@ fn portable(d: &Island) -> bool {
         && valid(d)
 }
 
+fn pack_island(dir: &Path, id: u64) -> io::Result<Option<Vec<u8>>> {
+    let Some(d) = load(dir, id).filter(portable) else {
+        return Ok(None);
+    };
+    Ok(archive::pack_album(
+        &serde_json::to_vec(&d)?,
+        &album::folder(dir, id),
+    )?)
+}
+
+fn read_archive(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(archive::MAX_ZIP as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(not(target_os = "android"))]
 fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> {
     if !path
         .extension()
@@ -65,11 +105,7 @@ fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> 
         return Ok(Notice::Invalid);
     }
     if let Some(id) = export {
-        let Some(d) = load(dir, id).filter(portable) else {
-            return Ok(Notice::Invalid);
-        };
-        let Some(bytes) = archive::pack_album(&serde_json::to_vec(&d)?, &album::folder(dir, id))?
-        else {
+        let Some(bytes) = pack_island(dir, id)? else {
             return Ok(Notice::Invalid);
         };
         // 系统对话框已确认覆盖。先在同目录完整写入，失败时原备份不动。
@@ -81,11 +117,12 @@ fn transfer(dir: &Path, export: Option<u64>, path: &Path) -> io::Result<Notice> 
         }
         return Ok(Notice::Exported);
     }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(archive::MAX_ZIP as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    let Some(contents) = archive::unpack(&bytes) else {
+    let bytes = read_archive(path)?;
+    import_archive(dir, &bytes)
+}
+
+fn import_archive(dir: &Path, bytes: &[u8]) -> io::Result<Notice> {
+    let Some(contents) = archive::unpack(bytes) else {
         return Ok(Notice::Invalid);
     };
     let Some(mut d) = serde_json::from_slice::<Island>(&contents.json)

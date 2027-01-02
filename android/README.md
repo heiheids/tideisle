@@ -27,7 +27,7 @@ pwsh -File android/build.ps1 `
 
 ## Rust 接口
 
-- Java 将 `HOME`、`LOCALAPPDATA` 设为 `getFilesDir()`，`TMPDIR` 设为缓存目录。Rust 的 `quad_main` 须在运行宏生成的 `main()` 前执行 `std::env::set_current_dir(std::env::var_os("HOME").unwrap())` 并检查结果；Java 的系统属性不能替代进程工作目录。
+- Java 在后台线程完成旧 `getFilesDir()` 到 `getExternalFilesDir(null)` 的存档迁移并校验后，才将 `HOME`、`LOCALAPPDATA` 设为迁移成功的目录（失败则继续使用内部目录），`TMPDIR` 设为缓存目录；迁移期间显示进度界面，不启动游戏。Rust 的 `quad_main` 须在运行宏生成的 `main()` 前执行 `std::env::set_current_dir(std::env::var_os("HOME").unwrap())` 并检查结果；Java 的系统属性不能替代进程工作目录。`Android/data/<包名>/files` 在 Android 11+ 上受 scoped storage 限制，普通文件管理器不可见，用户备份依靠游戏内整岛 ZIP 导入导出（SAF）。
 - `miniquad 0.4.11` 导出 `JNI_OnLoad` 和 `Java_quad_1native_QuadNative_*`，应用导出 `quad_main`。JNI 消息发送器绑定 UI 线程。不要从后台线程主动调用这些 Java native 方法。
 - `macroquad::miniquad::window::show_keyboard(bool)` 控制系统输入法；用循环读完 `get_char_pressed()`，再处理 Enter、Backspace、Escape。输入法只转发确认文本，硬件键盘保留按下/抬起。系统返回在输入法未拦截时映射 Escape。
 - 多点触控使用原始 pointer ID，失焦、系统取消或 Surface 销毁均会发送 Cancelled。游戏端应禁用触摸模拟鼠标并释放取消的手指。Surface 按刘海和输入法边距调整，坐标与缓冲区同属像素空间。

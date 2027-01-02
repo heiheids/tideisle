@@ -17,4 +17,5 @@ public final class QuadNative {
     public static native void surfaceOnKeyUp(int keycode);
     public static native void surfaceOnCharacter(int codePoint);
     public static native void padState(int buttons, float lx, float ly, float rx, float ry);
+    public static native void pickerResult(long requestId, int kind, int outcome, String path);
 }

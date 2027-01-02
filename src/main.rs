@@ -4,11 +4,12 @@ mod mobile;
 #[cfg_attr(all(test, not(target_os = "android")), allow(dead_code))]
 // 桌面测试不初始化 GPU，只跑手势逻辑。
 mod touch;
-// Android 由原生库入口启动，所有相对路径限定到本应用的私有文件目录。
+// Android 由原生库入口启动，所有相对路径限定到本应用的专属存储目录（Android/data/<包名>/files，
+// 迁移失败时回退内部 files 目录）；该目录在 Android 11+ 对普通文件管理器不可见，备份使用游戏内 ZIP。
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub extern "C" fn quad_main() {
-    std::env::set_current_dir(std::env::var_os("HOME").expect("filesDir")).expect("Android cwd");
+    std::env::set_current_dir(std::env::var_os("HOME").expect("storage root")).expect("Android cwd");
     main();
 }
 mod achievements;
@@ -256,6 +257,7 @@ async fn main() {
     let mut heard_break = None;
     let art = render::Art::new();
     let audio = sound::Audio::new().await;
+    let mut alert = sound::Alert::default();
     let mut score = music::Player::new().await;
     let mut sea = terrain::Sea::bake(&g.data.world);
     // 原生分辨率直接绘制；窗口变化时同步更新相机与点击映射。
@@ -300,9 +302,20 @@ async fn main() {
     let mut pad = gamepad::Pad::default();
     #[cfg(target_os = "android")]
     let mut phone = mobile::Input::new();
+    #[cfg(target_os = "android")]
+    let mut pending_transfer = !preview && save::backup::resume_android(&dir);
     let mut seen = 0;
     rand::srand(macroquad::miniquad::date::now().to_bits());
     loop {
+        #[cfg(target_os = "android")]
+        if pending_transfer && let Some(result) = save::backup::poll_android(&dir) {
+            pending_transfer = false;
+            if let Some(id) = result.imported() {
+                front.import(id);
+                entries = save::list(&dir);
+            }
+            panels.transfer(result, &entries);
+        }
         let dt = get_frame_time().min(0.05);
         let world_view = input::View::new().world(g.data.settings.view_range);
         let view = if preview {
@@ -1837,12 +1850,24 @@ async fn main() {
                     Event::Export(id) => Some(id),
                     _ => None,
                 };
-                let result = save::backup::choose(&dir, export, g.data.en);
-                if let Some(id) = result.imported() {
-                    front.import(id);
-                    entries = save::list(&dir);
+                #[cfg(target_os = "android")]
+                {
+                    if !pending_transfer {
+                        match save::backup::start_android(&dir, export, g.data.en) {
+                            Some(result) => panels.transfer(result, &entries),
+                            None => pending_transfer = true,
+                        }
+                    }
                 }
-                panels.transfer(result, &entries);
+                #[cfg(not(target_os = "android"))]
+                {
+                    let result = save::backup::choose(&dir, export, g.data.en);
+                    if let Some(id) = result.imported() {
+                        front.import(id);
+                        entries = save::list(&dir);
+                    }
+                    panels.transfer(result, &entries);
+                }
             }
             Event::Delete(id) => {
                 panels.error = save::delete(&dir, id).is_err();
@@ -2017,6 +2042,16 @@ async fn main() {
             && !g.data.mute
         {
             audio.play(cue)
+        }
+        // 与可操作世界保持同一暂停条件：休息、打开地图或叠加界面时都冻结提醒。
+        let warning = playing && g.data.id != 0;
+        if alert.tick(
+            [g.data.stats.hp, g.data.stats.hunger, g.data.stats.thirst],
+            dt,
+            !warning,
+        ) && !g.data.mute
+        {
+            audio.play(Cue::Warn);
         }
         if !preview {
             score.update(&g.data, get_frame_time().clamp(0., 1.));

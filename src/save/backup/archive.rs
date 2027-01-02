@@ -7,6 +7,7 @@ use std::{io, path::Path};
 const NAME: &[u8] = b"island.json";
 const MAX_JSON: usize = 16 * 1024 * 1024;
 const MAX_SINGLE: usize = MAX_JSON + 1024 * 1024;
+// Java 的 SaveBrowser.MAX_ZIP 必须与此保持一致，超限文件才会在选择器后立即被拒绝。
 pub(super) const MAX_ZIP: usize = MAX_SINGLE + album::MAX_TOTAL + 256 * album::MAX_PHOTOS;
 
 /// 读写共用固定头的构造，逐字节验证本地头和整个中央目录。
